@@ -3,7 +3,7 @@
 > AI agent skill and Antigravity plugin for standardized HTTP error handling.
 
 ## Overview
-`@wthek/error-handling` distributes production-grade error-handling instructions, reference guides, and recipes to AI coding agents (Antigravity, Cursor, Claude Code, GitHub Copilot, Windsurf, Codex). It installs structured rules ensuring agents follow `@wthek`, `http-error-kit`, and `http-response-status-code` standards across Express, Fastify, Hono, Koa, NestJS, Restify, and MCP backends.
+`@wthek/error-handling` distributes production-grade error-handling instructions, reference guides, and recipes to AI coding agents (Antigravity, Cursor, Claude Code, GitHub Copilot, Windsurf, Codex). It installs structured rules ensuring agents follow `@wthek`, `http-error-kit`, and `http-response-status-code` standards across Express, Fastify, Hono, Koa, NestJS, Restify, Next.js, Cloudflare Workers, Elysia (Bun), Oak (Deno), GraphQL, tRPC, ConnectRPC, and MCP backends.
 
 ## Installation & Setup
 
