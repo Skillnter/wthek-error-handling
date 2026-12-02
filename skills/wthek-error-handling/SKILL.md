@@ -1,7 +1,7 @@
 ---
 name: wthek-error-handling
 description: >-
-  Use this skill whenever adding, refactoring, configuring, or standardizing HTTP error handling, validation error pipelines (Zod, Valibot, TypeBox), HTTP status code usage, or MCP error formatting in Express, Fastify, Hono, Koa, NestJS, Restify, Node.js applications, or Model Context Protocol servers using @wthek packages, http-error-kit, and http-response-status-code.
+  Use this skill whenever adding, refactoring, configuring, or standardizing HTTP error handling, validation error pipelines (Zod, Valibot, TypeBox), HTTP status code usage, or MCP error formatting in Express, Fastify, Hono, Koa, NestJS, Restify, Next.js, Cloudflare Workers, Elysia (Bun), Oak (Deno), GraphQL, tRPC, ConnectRPC, Node.js applications, or Model Context Protocol servers using @wthek packages, http-error-kit, and http-response-status-code.
 ---
 
 # WTHek Error Handling Skill
@@ -22,6 +22,13 @@ Inspect the project's `package.json` to identify the framework and validation li
 | **Koa** | `@wthek/koa-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
 | **NestJS** | `@wthek/nestjs-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
 | **Restify** | `@wthek/restify-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+| **Next.js (App Router / Server Actions)** | `@wthek/next-error-handler` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+| **Cloudflare Workers / Fetch API** | `@wthek/workers-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+| **Elysia.js (Bun)** | `@wthek/elysia-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+| **Oak (Deno / Node.js)** | `@wthek/oak-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+| **GraphQL (Apollo / Yoga)** | `@wthek/graphql-error-formatter` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+| **tRPC** | `@wthek/trpc-transformer` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+| **ConnectRPC / gRPC** | `@wthek/connect-interceptor` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
 | **Framework-Agnostic / Utils** | `http-error-kit` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
 
 ### Companion Packages (always install alongside)
@@ -414,11 +421,21 @@ Each framework registers the error handler differently. **Get this right first.*
 | **Koa** | `KitKoaMiddleware(app, opts)` or `app.use(KitKoaMiddleware(opts))` | Onion middleware (register at **top** of stack) |
 | **NestJS** | `app.useGlobalFilters(new KitExceptionFilter(opts))` | Exception filter |
 | **Restify** | `server.on("restifyError", KitRestifyMiddleware(opts))` | Error event listener |
+| **Next.js (Route Handler)** | `export const GET = KitNextRouteHandler(handler, opts)` | HOF wrapper per `route.ts` export |
+| **Next.js (Server Action)** | `export const myAction = KitNextServerAction(fn, opts)` | HOF wrapper returning `{ ok, data } \| { ok, statusCode, error }` |
+| **Cloudflare Workers** | `export default { fetch: KitWorkersMiddleware(handler, opts) }` | Fetch handler wrapper (or `KitWorkersErrorHandler` in router catch) |
+| **Elysia.js (Bun)** | `KitElysiaMiddleware(app, opts)` or `app.onError(KitElysiaErrorHandler(opts))` | Global `.onError()` hook (register **before** routes) |
+| **Oak (Deno / Node.js)** | `app.use(KitOakMiddleware(opts))` | Onion middleware (register **before** `router.routes()`) |
+| **GraphQL (Apollo / Yoga)** | `formatError: (formatted, err) => formatGraphQLError(formatted, err, opts)` | Server `formatError` hook |
+| **tRPC** | `toTRPCErrorShape(err)` / `fromTRPCError(trpcErr)` | Procedure catch / `errorFormatter` / client boundary |
+| **ConnectRPC / gRPC** | `interceptors: [KitConnectInterceptor(opts)]` | Server interceptor array |
 
 ### B. Middleware Execution Pipeline Ordering
 
 - **Express** — Error middleware must be the **last** `app.use()`. Interceptors go after routes but before the error middleware.
-- **Koa** — Error middleware must be at the **top** of the middleware stack (opposite of Express) because Koa uses an onion architecture where upstream middleware wraps downstream in `try/catch`.
+- **Koa / Oak (Deno)** — Error middleware must be at the **top** of the middleware stack (`app.use(KitOakMiddleware(...))` **before** `app.use(router.routes())`) because onion architectures wrap downstream handlers in `try/catch`.
+- **Elysia.js (Bun)** — Register `KitElysiaMiddleware(app, ...)` **before** defining `.get()` / `.post()` routes so Elysia binds the `onError` lifecycle hook to all routes.
+- **Next.js App Router** — Next.js has no global Express-style error middleware. Wrap each Route Handler export (`GET`, `POST`, etc.) with `KitNextRouteHandler`, and wrap `"use server"` Server Actions with `KitNextServerAction` so Next.js does not strip `KitHttpError` status codes and details in production RSC serialization.
 
 ```typescript
 // ❌ WRONG (Express): Interceptor placed before routes
@@ -661,6 +678,8 @@ Read the dedicated reference guide for your specific framework:
 - [Koa Implementation Guide](./references/koa.md)
 - [NestJS Implementation Guide](./references/nestjs.md)
 - [Restify Implementation Guide](./references/restify.md)
+- [Next.js, Workers, Elysia & Oak Implementation Guide](./references/edge-runtimes.md)
+- [GraphQL, tRPC & ConnectRPC Integration Guide](./references/protocols.md)
 - [Zod Validation Integration Guide](./references/zod.md)
 - [Valibot Validation Integration Guide](./references/valibot.md)
 - [TypeBox Validation Integration Guide](./references/typebox.md)

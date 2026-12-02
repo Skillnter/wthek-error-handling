@@ -1,5 +1,9 @@
 # WTHek Error Handling - Agent Skill & Plugin
 
+An AI agent skill and Antigravity plugin that helps developers and AI coding assistants implement consistent **HTTP, Edge, Protocol, and MCP error handling** across Node.js, Edge, Bun, and Deno applications.
+
+It provides instructions, recipes, and best practices for RFC 7807 / RFC 9457 Problem Details, standard HTTP status codes (RFC 9110), validation error transformations, and standardized MCP error responses using `@wthek`, [`http-error-kit`](https://www.npmjs.com/package/http-error-kit), and [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code).
+
 [![npm version](https://img.shields.io/npm/v/%40wthek%2Ferror-handling.svg)](https://www.npmjs.com/package/@wthek/error-handling)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![GitHub Workflow](https://img.shields.io/github/actions/workflow/status/Skillnter/wthek-error-handling/main.yml?branch=main)](https://github.com/Skillnter/wthek-error-handling/actions)
@@ -8,18 +12,19 @@
 ![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Plugin_Included-4285F4?logo=google&logoColor=white) 
 ![Agent Skills](https://img.shields.io/badge/Agent_Skills-Format-0F766E?logo=githubcopilot&logoColor=white) 
 ![MCP](https://img.shields.io/badge/MCP-Error_Handling-2563EB?logo=protocols.io&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white)
+![Bun](https://img.shields.io/badge/Bun-000000?logo=bun&logoColor=white)
+![Deno](https://img.shields.io/badge/Deno-000000?logo=deno&logoColor=white)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare%20Workers-F38020?logo=cloudflareworkers&logoColor=white)
+![RFC 9110](https://img.shields.io/badge/RFC%209110-HTTP%20Semantics-6366f1)
+![RFC 9457](https://img.shields.io/badge/RFC%209457-Problem%20Details-6366f1)
+[![Docs](https://img.shields.io/badge/Docs-wthek.dev-0ea5e9)](https://skillnter.github.io/wthek-dev/)
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-121013?logo=github&logoColor=white)](https://skillnter.github.io/wthek-error-handling/)
 [![Github Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-30363D?&logo=GitHub-Sponsors&logoColor=EA4AAA)](https://github.com/sponsors/Skillnter)
 [![Open Collective](https://img.shields.io/badge/Open%20Collective-3385FF?logo=open-collective&logoColor=white)](https://opencollective.com/wthek-error-handling)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/skillnter)
 [![Patreon](https://img.shields.io/badge/Patreon-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/skillnter)
 [![PayPal](https://img.shields.io/badge/PayPal-003087?logo=paypal&logoColor=fff)](https://www.paypal.me/skillnte)
-
-An AI agent skill and Antigravity plugin that helps developers and AI coding assistants implement consistent **HTTP and MCP error handling** across Node.js applications.
-
-It provides instructions, recipes, and best practices for RFC 7807 / RFC 9457 Problem Details, standard HTTP status codes (RFC 9110), validation error transformations, and standardized MCP error responses using `@wthek`, [`http-error-kit`](https://www.npmjs.com/package/http-error-kit), and [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code).
-
----
 
 ## What Is This?
 
@@ -31,14 +36,23 @@ Error handling in Node.js backend services and AI agents is often fragmented—e
 
 ## Features
 
-### Framework Support
-Production-ready error handling patterns and middleware integrations for 6 major Node.js frameworks:
+### Framework & Runtime Support
+Production-ready error handling patterns and middleware integrations for 10 frameworks & runtimes:
 - **Express.js** ([`@wthek/express-middleware`](https://www.npmjs.com/package/@wthek/express-middleware))
 - **Fastify** ([`@wthek/fastify-middleware`](https://www.npmjs.com/package/@wthek/fastify-middleware))
 - **Hono** ([`@wthek/hono-middleware`](https://www.npmjs.com/package/@wthek/hono-middleware))
 - **Koa** ([`@wthek/koa-middleware`](https://www.npmjs.com/package/@wthek/koa-middleware))
 - **NestJS** ([`@wthek/nestjs-middleware`](https://www.npmjs.com/package/@wthek/nestjs-middleware))
 - **Restify** ([`@wthek/restify-middleware`](https://www.npmjs.com/package/@wthek/restify-middleware))
+- **Next.js (App Router & Server Actions)** ([`@wthek/next-error-handler`](https://www.npmjs.com/package/@wthek/next-error-handler))
+- **Cloudflare Workers & Fetch API** ([`@wthek/workers-middleware`](https://www.npmjs.com/package/@wthek/workers-middleware))
+- **Elysia.js (Bun)** ([`@wthek/elysia-middleware`](https://www.npmjs.com/package/@wthek/elysia-middleware))
+- **Oak (Deno / Node.js)** ([`@wthek/oak-middleware`](https://www.npmjs.com/package/@wthek/oak-middleware))
+
+### Protocol Extensions
+- **GraphQL (Apollo Server & GraphQL Yoga)** ([`@wthek/graphql-error-formatter`](https://www.npmjs.com/package/@wthek/graphql-error-formatter))
+- **tRPC** ([`@wthek/trpc-transformer`](https://www.npmjs.com/package/@wthek/trpc-transformer))
+- **ConnectRPC / gRPC** ([`@wthek/connect-interceptor`](https://www.npmjs.com/package/@wthek/connect-interceptor))
 
 ### Validation Support
 Seamless error transformation pipelines for popular TypeScript/JavaScript schema validation libraries:
@@ -150,6 +164,13 @@ Once installed, Antigravity will discover the **WTHek Error Handling** plugin wi
 | **Koa** | [`@wthek/koa-middleware`](https://www.npmjs.com/package/@wthek/koa-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
 | **NestJS** | [`@wthek/nestjs-middleware`](https://www.npmjs.com/package/@wthek/nestjs-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
 | **Restify** | [`@wthek/restify-middleware`](https://www.npmjs.com/package/@wthek/restify-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
+| **Next.js (App Router / Actions)** | [`@wthek/next-error-handler`](https://www.npmjs.com/package/@wthek/next-error-handler) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
+| **Cloudflare Workers / Fetch API** | [`@wthek/workers-middleware`](https://www.npmjs.com/package/@wthek/workers-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
+| **Elysia.js (Bun)** | [`@wthek/elysia-middleware`](https://www.npmjs.com/package/@wthek/elysia-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
+| **Oak (Deno / Node.js)** | [`@wthek/oak-middleware`](https://www.npmjs.com/package/@wthek/oak-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
+| **GraphQL (Apollo / Yoga)** | [`@wthek/graphql-error-formatter`](https://www.npmjs.com/package/@wthek/graphql-error-formatter) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
+| **tRPC** | [`@wthek/trpc-transformer`](https://www.npmjs.com/package/@wthek/trpc-transformer) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
+| **ConnectRPC / gRPC** | [`@wthek/connect-interceptor`](https://www.npmjs.com/package/@wthek/connect-interceptor) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
 | **Model Context Protocol** | [`@wthek/mcp-error-formatter`](https://www.npmjs.com/package/@wthek/mcp-error-formatter) | [`@wthek/mcp`](https://www.npmjs.com/package/@wthek/mcp) (Server) |
 | **Core Error Handling** | [`http-error-kit`](https://www.npmjs.com/package/http-error-kit) | [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code) |
 
