@@ -73,7 +73,8 @@
   },
   "homepage": "https://github.com/Skillnter/wthek-error-handling#readme",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "funding": [
     {
