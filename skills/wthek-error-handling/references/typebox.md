@@ -1,74 +1,77 @@
-# TypeBox Error Transformation with @wthek
+# TypeBox with @wthek/typebox-transformer
 
-Guide for implementing `@wthek/typebox-transformer`.
-
----
-
-## Installation
+TypeBox 1 (the `typebox` package) and `@sinclair/typebox` 0.32 to 0.34.
 
 ```bash
-npm install @wthek/typebox-transformer @sinclair/typebox http-error-kit http-response-status-code
+npm install @wthek/typebox-transformer http-error-kit typebox
 ```
 
----
+## Throwing: `KitTypeBoxTransformer(err, opts?)`
 
-## 1. Throwing Pattern (`KitTypeBoxTransformer`)
-
-Transforms any TypeBox validation error into a `KitHttpError` and throws it. If the error is not a TypeBox error, it is re-thrown unchanged:
+`Value.Assert` throws with every issue. The transformer turns that into a `KitHttpError` and rethrows anything else unchanged.
 
 ```typescript
-import { Type } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
 import { KitTypeBoxTransformer } from "@wthek/typebox-transformer";
 
-const UserSchema = Type.Object({
-  name: Type.String(),
-  age: Type.Number({ minimum: 18 }),
+const CreateUser = Type.Object({
+  name: Type.String({ minLength: 1 }),
+  age: Type.Integer({ minimum: 18 }),
 });
 
-try {
-  Value.Assert(UserSchema, { name: "Himanshu", age: 14 });
-} catch (err: unknown) {
-  KitTypeBoxTransformer(err); // Throws KitHttpError with status 400 and issues
+export function parseCreateUser(data: unknown): Static<typeof CreateUser> {
+  try {
+    Value.Assert(CreateUser, data);
+    return data;
+  } catch (err) {
+    KitTypeBoxTransformer(err);
+  }
 }
 ```
 
----
+On TypeBox 1, `Value.Parse` stops at the first issue; use `Value.Assert` to report them all.
 
-## 2. Non-Throwing Pattern (`fromTypeBoxError`)
+## Non-throwing: `fromTypeBoxError(err, opts?)`
 
-Converts a TypeBox validation error into a `KitHttpError` instance or returns `null` if the error is not a recognized TypeBox error:
+Returns the `KitHttpError`, or `null`. Besides a thrown error, it accepts the issues from `Value.Errors()`:
 
 ```typescript
-import { Type } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { fromTypeBoxError } from "@wthek/typebox-transformer";
 
-const errors = [...Value.Errors(UserSchema, payload)];
-const kitError = fromTypeBoxError(errors);
+const Page = Type.Object({ page: Type.Integer({ minimum: 1 }) });
 
-if (kitError) {
-  // Pass to framework error handler or send response
-  return res.status(kitError.statusCode).json(kitError.toJSON());
+export function checkPage(input: unknown) {
+  const kitError = fromTypeBoxError(Value.Errors(Page, input));
+  if (kitError) throw kitError;
 }
 ```
 
----
+Accepted inputs: errors thrown by `Value.Assert` and `Value.Parse`, the result of `Value.Errors()` (an array or iterator), a single issue, and an object with an `errors` array. TypeBox errors that aren't validation failures (schema or compiler errors) are not converted: `fromTypeBoxError` returns `null` and `KitTypeBoxTransformer` rethrows them.
 
-## 3. Supported Input Shapes
+## Options
 
-`fromTypeBoxError` and `KitTypeBoxTransformer` seamlessly accept:
-- `TypeBoxError` instances (including `AssertError` from `Value.Assert`)
-- `ValueError[]` arrays (e.g. `[...Value.Errors(schema, data)]`)
-- `ValueErrorIterator` iterators directly (e.g. `Value.Errors(schema, data)`)
-- Single `ValueError` objects
-- Objects with an `.errors` property containing `ValueError[]`
+| Option       | Default                       | Effect              |
+| ------------ | ----------------------------- | ------------------- |
+| `statusCode` | `400`                         | The response status |
+| `message`    | `"TypeBox Validation Failed"` | The error's message |
 
----
+## What the client receives
 
-## 4. Configuration Options
+Each issue has `path`, `message` and `type` only; the value and the schema are not sent:
 
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `message` | `string` | `"TypeBox Validation Failed"` | Custom error message for the transformed error. |
-| `statusCode` | `number` | `400` | Custom HTTP status code to assign to the validation error. |
+```json
+{
+  "statusCode": 400,
+  "message": "TypeBox Validation Failed",
+  "details": {
+    "issues": [
+      { "path": "/age", "message": "must be >= 18", "type": "minimum" }
+    ]
+  }
+}
+```
+
+`sanitizeTypeBoxIssue(issue)` is exported for code that handles TypeBox errors itself.

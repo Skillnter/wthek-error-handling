@@ -1,52 +1,51 @@
+// Express 4 or 5, Zod, RFC 9457 Problem Details.
+// npm install express zod @wthek/express-middleware @wthek/zod-express-interceptor http-error-kit http-response-status-code
 import express from "express";
 import { z } from "zod";
-import { KitExpressMiddleware } from "@wthek/express-middleware";
+import {
+  KitExpressMiddleware,
+  KitExpressNotFoundHandler,
+} from "@wthek/express-middleware";
 import { KitZodExpressInterceptor } from "@wthek/zod-express-interceptor";
-import { KitHttpError, KitHttpErrorConfig } from "http-error-kit";
-import { NOT_FOUND, UNPROCESSABLE_ENTITY } from "http-response-status-code";
+import { KitHttpErrorConfig, NotFoundError } from "http-error-kit";
+import { CREATED } from "http-response-status-code";
 
-// 1. Optional: Global response formatter
-KitHttpErrorConfig.configureFormatter((statusCode, message, details) => ({
-    status: statusCode,
-    error: message,
-    details: details ?? null,
-}));
+// Once, before any error is created
+KitHttpErrorConfig.useProblemDetails();
+
+const CreateUser = z.object({
+  name: z.string().min(1),
+  age: z.number().int().min(18),
+});
+
+const users = new Map<string, z.infer<typeof CreateUser>>();
 
 const app = express();
-app.disable("x-powered-by");
 app.use(express.json());
 
-// 2. Application routes
-app.post("/register", (req, res) => {
-    const registerSchema = z.object({
-        username: z.string().min(3),
-        email: z.string().email(),
-    });
-
-    const user = registerSchema.parse(req.body);
-    res.status(201).json({ status: "created", user });
+app.get("/users/:id", (req, res) => {
+  const user = users.get(req.params.id);
+  if (!user) {
+    // The third argument becomes the Problem Details "instance"
+    throw new NotFoundError(
+      `User ${req.params.id} not found`,
+      { userId: req.params.id },
+      req.originalUrl,
+    );
+  }
+  res.json(user);
 });
 
-app.get("/items/:id", (req, res) => {
-    if (req.params.id !== "42") {
-        throw new KitHttpError(NOT_FOUND, "Item not found", { id: req.params.id });
-    }
-    res.json({ id: 42, name: "Special Item" });
+app.post("/users", (req, res) => {
+  const user = CreateUser.parse(req.body);
+  const id = String(users.size + 1);
+  users.set(id, user);
+  res.status(CREATED).json({ id, ...user });
 });
 
-// 3. Interceptors (MUST be placed after routes)
-app.use(KitZodExpressInterceptor({
-    message: "Validation failed on payload",
-    statusCode: UNPROCESSABLE_ENTITY,
-}));
+// After all routes: Zod errors, unknown routes, then every error
+app.use(KitZodExpressInterceptor());
+app.use(KitExpressNotFoundHandler());
+app.use(KitExpressMiddleware({ log: true, handleUnknownErrors: true }));
 
-// 4. Terminal error handler
-app.use(KitExpressMiddleware({
-    log: true,
-    handleUnknownErrors: true,
-}));
-
-app.listen(3000, () => {
-    console.log("Server listening at http://localhost:3000");
-});
-
+app.listen(Number(process.env.PORT ?? 3000));

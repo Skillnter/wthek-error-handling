@@ -32,4 +32,3 @@ describe("index exports", () => {
     expect(typeof installSkill).toBe("function");
   });
 });
-

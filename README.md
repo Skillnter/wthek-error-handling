@@ -1,16 +1,16 @@
-# WTHek Error Handling - Agent Skill & Plugin
+# WTHek Error Handling: Agent Skill
 
-An AI agent skill and Antigravity plugin that helps developers and AI coding assistants implement consistent **HTTP, Edge, Protocol, and MCP error handling** across Node.js, Edge, Bun, and Deno applications.
+An agent skill that teaches AI coding assistants (Claude Code, Cursor, GitHub Copilot, Antigravity and others) to add, review and upgrade HTTP error handling with the `@wthek` 2.x packages, [`http-error-kit`](https://www.npmjs.com/package/http-error-kit) and [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code): error middleware, unknown routes, RFC 9457 Problem Details, status codes, validation errors and MCP tool errors.
 
-It provides instructions, recipes, and best practices for RFC 7807 / RFC 9457 Problem Details, standard HTTP status codes (RFC 9110), validation error transformations, and standardized MCP error responses using `@wthek`, [`http-error-kit`](https://www.npmjs.com/package/http-error-kit), and [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code).
+Every code block in the skill is type-checked, and the example apps are run against the 2.x packages before each release.
 
 [![npm version](https://img.shields.io/npm/v/%40wthek%2Ferror-handling.svg)](https://www.npmjs.com/package/@wthek/error-handling)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![GitHub Workflow](https://img.shields.io/github/actions/workflow/status/Skillnter/wthek-error-handling/main.yml?branch=main)](https://github.com/Skillnter/wthek-error-handling/actions)
 [![Socket Badge](https://socket.dev/api/badge/npm/package/@wthek/error-handling/)](https://socket.dev/npm/package/@wthek/error-handling/overview/)
 [![Skills](https://skills.sh/b/Skillnter/wthek-error-handling)](https://skills.sh/Skillnter/wthek-error-handling)
-![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Plugin_Included-4285F4?logo=google&logoColor=white) 
-![Agent Skills](https://img.shields.io/badge/Agent_Skills-Format-0F766E?logo=githubcopilot&logoColor=white) 
+![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Plugin_Included-4285F4?logo=google&logoColor=white)
+![Agent Skills](https://img.shields.io/badge/Agent_Skills-Format-0F766E?logo=githubcopilot&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-Error_Handling-2563EB?logo=protocols.io&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white)
 ![Bun](https://img.shields.io/badge/Bun-000000?logo=bun&logoColor=white)
@@ -21,246 +21,137 @@ It provides instructions, recipes, and best practices for RFC 7807 / RFC 9457 Pr
 [![Docs](https://img.shields.io/badge/Docs-wthek.dev-0ea5e9)](https://skillnter.github.io/wthek-dev/)
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-121013?logo=github&logoColor=white)](https://skillnter.github.io/wthek-error-handling/)
 [![Github Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-30363D?&logo=GitHub-Sponsors&logoColor=EA4AAA)](https://github.com/sponsors/Skillnter)
-[![Open Collective](https://img.shields.io/badge/Open%20Collective-3385FF?logo=open-collective&logoColor=white)](https://opencollective.com/wthek-error-handling)
+[![Open Collective](https://img.shields.io/badge/Open%20Collective-3385FF?logo=open-collective&logoColor=white)](https://opencollective.com/skillnter)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/skillnter)
 [![Patreon](https://img.shields.io/badge/Patreon-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/skillnter)
 [![PayPal](https://img.shields.io/badge/PayPal-003087?logo=paypal&logoColor=fff)](https://www.paypal.me/skillnte)
 
-## What Is This?
+## What the skill covers
 
-Error handling in Node.js backend services and AI agents is often fragmented—every framework has its own middleware signature, validation libraries format errors differently, and MCP tool errors frequently lack consistent structure.
+- **Frameworks:** Express, Fastify, Hono, Koa, NestJS, Restify, Next.js (route handlers and server actions), Cloudflare Workers, Elysia (Bun) and Oak (Deno, Node.js).
+- **Protocols:** GraphQL (Apollo Server, GraphQL Yoga), tRPC, Connect RPC, and MCP servers and clients.
+- **Validation:** Zod, Valibot and TypeBox, with issues that never echo the request.
+- **Formats:** the default JSON format, RFC 9457 Problem Details (`application/problem+json`) and custom formatters.
+- **Status codes:** RFC 9110 names and the non-throwing helpers of `http-response-status-code` 2.x.
+- **Upgrading from 1.x:** renamed classes and constants, the new Problem Details shape and what changed in each adapter.
 
-**WTHek Error Handling** bridges this gap for both humans and AI coding assistants. It serves as an on-demand instruction bundle and Antigravity plugin that helps developers and coding agents (Google Antigravity, Cursor, Claude Code, GitHub Copilot, Windsurf) implement, refactor, and review error handling patterns with zero guesswork.
-
----
-
-## Features
-
-### Framework & Runtime Support
-Production-ready error handling patterns and middleware integrations for 10 frameworks & runtimes:
-- **Express.js** ([`@wthek/express-middleware`](https://www.npmjs.com/package/@wthek/express-middleware))
-- **Fastify** ([`@wthek/fastify-middleware`](https://www.npmjs.com/package/@wthek/fastify-middleware))
-- **Hono** ([`@wthek/hono-middleware`](https://www.npmjs.com/package/@wthek/hono-middleware))
-- **Koa** ([`@wthek/koa-middleware`](https://www.npmjs.com/package/@wthek/koa-middleware))
-- **NestJS** ([`@wthek/nestjs-middleware`](https://www.npmjs.com/package/@wthek/nestjs-middleware))
-- **Restify** ([`@wthek/restify-middleware`](https://www.npmjs.com/package/@wthek/restify-middleware))
-- **Next.js (App Router & Server Actions)** ([`@wthek/next-error-handler`](https://www.npmjs.com/package/@wthek/next-error-handler))
-- **Cloudflare Workers & Fetch API** ([`@wthek/workers-middleware`](https://www.npmjs.com/package/@wthek/workers-middleware))
-- **Elysia.js (Bun)** ([`@wthek/elysia-middleware`](https://www.npmjs.com/package/@wthek/elysia-middleware))
-- **Oak (Deno / Node.js)** ([`@wthek/oak-middleware`](https://www.npmjs.com/package/@wthek/oak-middleware))
-
-### Protocol Extensions
-- **GraphQL (Apollo Server & GraphQL Yoga)** ([`@wthek/graphql-error-formatter`](https://www.npmjs.com/package/@wthek/graphql-error-formatter))
-- **tRPC** ([`@wthek/trpc-transformer`](https://www.npmjs.com/package/@wthek/trpc-transformer))
-- **ConnectRPC / gRPC** ([`@wthek/connect-interceptor`](https://www.npmjs.com/package/@wthek/connect-interceptor))
-
-### Validation Support
-Seamless error transformation pipelines for popular TypeScript/JavaScript schema validation libraries:
-- **Zod** ([`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/zod-express-interceptor`](https://www.npmjs.com/package/@wthek/zod-express-interceptor))
-- **Valibot** ([`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer))
-- **TypeBox** ([`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer))
-
-### Standards and Specifications
-- **RFC 7807 & RFC 9457**: Standardized Problem Details for HTTP APIs using `application/problem+json`.
-- **RFC 9110**: Semantically correct HTTP status codes and headers.
-- **Type-safe status codes**: Named constants, categories, and helpers provided by [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code).
-
-### Model Context Protocol (MCP)
-Dedicated guidance and utilities for AI agent tool and server development:
-- **[`@wthek/mcp-error-formatter`](https://www.npmjs.com/package/@wthek/mcp-error-formatter)**: Format and standardize errors thrown inside MCP tools (`isError: true` responses).
-- **[`@wthek/mcp`](https://www.npmjs.com/package/@wthek/mcp)**: Build standalone Model Context Protocol servers with built-in error containment.
-
-### AI Agent Integration
-When added to a workspace, the skill equips AI coding agents to:
-- Follow consistent error handling conventions across your entire codebase.
-- Pick the right middleware and transformer packages for each framework.
-- Avoid asynchronous race conditions (e.g. `res.headersSent` or `reply.sent`).
-- Standardize API errors to RFC-compliant Problem Details.
-- Review and audit existing error handlers for gaps.
-
----
+With the skill, an agent picks the right packages from `package.json`, registers the error and not-found handlers in the right place, turns on `handleUnknownErrors` so unknown errors are masked, replaces hand-written error responses with thrown error classes, and checks the result against a checklist.
 
 ## Installation
-
-You can install the skill into your current project, configure it globally, or add it as an npm development dependency.
-
-### Method 1: Install Using NPX (Recommended)
-
-Install directly into your current workspace:
 
 ```bash
 npx @wthek/error-handling
 ```
 
-By default, the skill is installed at:
-```text
-.agents/skills/wthek-error-handling
-```
+This copies the skill to `.claude/skills/wthek-error-handling` in the current project, where Claude Code loads it when a task involves error handling. Commit the folder so everyone on the project gets it.
 
-#### Other Target Locations:
+| Command                                   | Installs to                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `npx @wthek/error-handling`               | `.claude/skills/wthek-error-handling` (Claude Code, this project)                                 |
+| `npx @wthek/error-handling --global`      | `~/.claude/skills/wthek-error-handling` (Claude Code, every project)                              |
+| `npx @wthek/error-handling --agents`      | `.agents/skills/wthek-error-handling` (Cursor, Codex and other agents that read `.agents/skills`) |
+| `npx @wthek/error-handling --github`      | `.github/skills/wthek-error-handling` (GitHub Copilot)                                            |
+| `npx @wthek/error-handling --antigravity` | `~/.gemini/config/plugins/wthek-error-handling`, as an Antigravity plugin                         |
+| `npx @wthek/error-handling --dest <path>` | A directory of your choice                                                                        |
 
-```bash
-# Install globally as an Antigravity plugin (~/.gemini/config/plugins/wthek-error-handling)
-npx @wthek/error-handling --global
+Choose one target per run. Run it again after upgrading the package to update the installed copy. Output goes to standard output and errors to standard error, so the command works in scripts and CI; it exits with code 1 when the install fails.
 
-# Install into GitHub workflows & Copilot skills directory (.github/skills/wthek-error-handling)
-npx @wthek/error-handling --github
-
-# Install into a custom directory
-npx @wthek/error-handling --dest ./my-skills/wthek-error-handling
-```
-
----
-
-### Method 2: Install as an npm Dependency
-
-Install the package as a development dependency:
+### As a dev dependency
 
 ```bash
 npm install -D @wthek/error-handling
-```
-
-Then run the bundled CLI to install the skill into your workspace:
-
-```bash
 npx wthek-error-handling
 ```
 
-#### Programmatic Usage
-
-The package exports helper functions to inspect paths and manifests programmatically:
+### Programmatic use
 
 ```typescript
-import { getSkillPath, getPluginManifest, installSkill } from "@wthek/error-handling";
+import {
+  getPluginManifest,
+  getSkillPath,
+  installSkill,
+} from "@wthek/error-handling";
 
-console.log("Skill directory:", getSkillPath());
-console.log("Plugin manifest:", getPluginManifest());
+console.log(getSkillPath()); // the bundled skill folder
+console.log(getPluginManifest().name); // "wthek-error-handling"
 
-// Programmatically trigger installation:
-installSkill({ github: true });
+const target = installSkill({ global: true }); // same targets as the CLI
+console.log(`Installed in ${target}`);
 ```
 
----
+`installSkill(options)` takes `dest`, `antigravity`, `global`, `github` or `agents`; with none, it installs to `.claude/skills/wthek-error-handling`.
 
-### Method 3: Install Directly as an Antigravity Plugin
+### Antigravity from the repository
 
-The repository includes a `plugin.json` manifest at its root. You can clone the repository directly into your Antigravity plugins directory:
+The repository root is an Antigravity plugin (`plugin.json`):
 
 ```bash
 git clone https://github.com/Skillnter/wthek-error-handling.git ~/.gemini/config/plugins/wthek-error-handling
 ```
 
-Once installed, Antigravity will discover the **WTHek Error Handling** plugin with all skills, prompts, and recipes enabled.
-
----
-
-## Package Selection Guide
-
-| Framework / Requirement | Primary Package | Validation Integration |
-| :--- | :--- | :--- |
-| **Express.js** | [`@wthek/express-middleware`](https://www.npmjs.com/package/@wthek/express-middleware) | [`@wthek/zod-express-interceptor`](https://www.npmjs.com/package/@wthek/zod-express-interceptor), [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Fastify** | [`@wthek/fastify-middleware`](https://www.npmjs.com/package/@wthek/fastify-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Hono** | [`@wthek/hono-middleware`](https://www.npmjs.com/package/@wthek/hono-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Koa** | [`@wthek/koa-middleware`](https://www.npmjs.com/package/@wthek/koa-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **NestJS** | [`@wthek/nestjs-middleware`](https://www.npmjs.com/package/@wthek/nestjs-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Restify** | [`@wthek/restify-middleware`](https://www.npmjs.com/package/@wthek/restify-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Next.js (App Router / Actions)** | [`@wthek/next-error-handler`](https://www.npmjs.com/package/@wthek/next-error-handler) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Cloudflare Workers / Fetch API** | [`@wthek/workers-middleware`](https://www.npmjs.com/package/@wthek/workers-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Elysia.js (Bun)** | [`@wthek/elysia-middleware`](https://www.npmjs.com/package/@wthek/elysia-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Oak (Deno / Node.js)** | [`@wthek/oak-middleware`](https://www.npmjs.com/package/@wthek/oak-middleware) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **GraphQL (Apollo / Yoga)** | [`@wthek/graphql-error-formatter`](https://www.npmjs.com/package/@wthek/graphql-error-formatter) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **tRPC** | [`@wthek/trpc-transformer`](https://www.npmjs.com/package/@wthek/trpc-transformer) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **ConnectRPC / gRPC** | [`@wthek/connect-interceptor`](https://www.npmjs.com/package/@wthek/connect-interceptor) | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer), [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer) |
-| **Model Context Protocol** | [`@wthek/mcp-error-formatter`](https://www.npmjs.com/package/@wthek/mcp-error-formatter) | [`@wthek/mcp`](https://www.npmjs.com/package/@wthek/mcp) (Server) |
-| **Core Error Handling** | [`http-error-kit`](https://www.npmjs.com/package/http-error-kit) | [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code) |
-
----
-
-## Project Structure
+## Contents
 
 ```text
-wthek-error-handling/
-├── plugin.json                    # Antigravity plugin manifest
-├── package.json                   # npm package configuration
-├── tsconfig.json                  # TypeScript compiler options
-├── src/                           # TypeScript source code
-│   ├── index.ts                   # Programmatic API exports
-│   ├── bin.ts                     # CLI installer implementation
-│   ├── installer.ts               # File copying & target resolution logic
-│   └── types.ts                   # Type definitions & interfaces
-├── dist/                          # Compiled CommonJS & .d.ts files
-├── test/                          # 100% coverage Jest test suite
-│   ├── index.spec.ts
-│   ├── bin.spec.ts
-│   └── installer.spec.ts
-└── skills/
-    └── wthek-error-handling/
-        ├── SKILL.md               # Main AI agent skill instruction file
-        ├── references/            # 12 detailed reference guides
-        │   ├── express.md
-        │   ├── fastify.md
-        │   ├── hono.md
-        │   ├── koa.md
-        │   ├── nestjs.md
-        │   ├── restify.md
-        │   ├── zod.md
-        │   ├── valibot.md
-        │   ├── typebox.md
-        │   ├── formatters.md      # RFC 7807 & RFC 9457 specifications
-        │   ├── status-codes.md    # RFC 9110 status codes & helpers
-        │   └── mcp.md             # Model Context Protocol error handling
-        └── examples/              # Practical runnable code examples
-            ├── express-zod.ts
-            ├── express-zod.js
-            ├── fastify-zod.ts
-            ├── fastify-zod.js
-            ├── hono-valibot.ts
-            └── koa-typebox.ts
+skills/wthek-error-handling/
+├── SKILL.md                 # Workflow, package matrix, rules, response formats, checklist
+├── references/
+│   ├── express.md  fastify.md  hono.md  koa.md  nestjs.md  restify.md
+│   ├── edge-runtimes.md     # Next.js, Cloudflare Workers, Elysia, Oak
+│   ├── protocols.md         # GraphQL, tRPC, Connect RPC
+│   ├── mcp.md               # MCP tool errors and the @wthek/mcp server
+│   ├── zod.md  valibot.md  typebox.md
+│   ├── formatters.md        # Formats and RFC 9457 Problem Details
+│   ├── status-codes.md      # http-response-status-code 2.x
+│   └── upgrading.md         # From 1.x to 2.x
+└── examples/                # Complete apps: express-zod, fastify-zod, hono-valibot, koa-typebox
 ```
 
----
+## Packages the skill uses
 
-## CLI Reference
+| Need                      | Package                                                                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Error classes and formats | [`http-error-kit`](https://www.npmjs.com/package/http-error-kit)                                                                                                                   |
+| Status codes              | [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code)                                                                                             |
+| Express                   | [`@wthek/express-middleware`](https://www.npmjs.com/package/@wthek/express-middleware)                                                                                             |
+| Fastify                   | [`@wthek/fastify-middleware`](https://www.npmjs.com/package/@wthek/fastify-middleware)                                                                                             |
+| Hono                      | [`@wthek/hono-middleware`](https://www.npmjs.com/package/@wthek/hono-middleware)                                                                                                   |
+| Koa                       | [`@wthek/koa-middleware`](https://www.npmjs.com/package/@wthek/koa-middleware)                                                                                                     |
+| NestJS                    | [`@wthek/nestjs-middleware`](https://www.npmjs.com/package/@wthek/nestjs-middleware)                                                                                               |
+| Restify                   | [`@wthek/restify-middleware`](https://www.npmjs.com/package/@wthek/restify-middleware)                                                                                             |
+| Next.js                   | [`@wthek/next-error-handler`](https://www.npmjs.com/package/@wthek/next-error-handler)                                                                                             |
+| Cloudflare Workers        | [`@wthek/workers-middleware`](https://www.npmjs.com/package/@wthek/workers-middleware)                                                                                             |
+| Elysia                    | [`@wthek/elysia-middleware`](https://www.npmjs.com/package/@wthek/elysia-middleware)                                                                                               |
+| Oak                       | [`@wthek/oak-middleware`](https://www.npmjs.com/package/@wthek/oak-middleware)                                                                                                     |
+| GraphQL                   | [`@wthek/graphql-error-formatter`](https://www.npmjs.com/package/@wthek/graphql-error-formatter)                                                                                   |
+| tRPC                      | [`@wthek/trpc-transformer`](https://www.npmjs.com/package/@wthek/trpc-transformer)                                                                                                 |
+| Connect RPC               | [`@wthek/connect-interceptor`](https://www.npmjs.com/package/@wthek/connect-interceptor)                                                                                           |
+| Zod                       | [`@wthek/zod-transformer`](https://www.npmjs.com/package/@wthek/zod-transformer), [`@wthek/zod-express-interceptor`](https://www.npmjs.com/package/@wthek/zod-express-interceptor) |
+| Valibot                   | [`@wthek/valibot-transformer`](https://www.npmjs.com/package/@wthek/valibot-transformer)                                                                                           |
+| TypeBox                   | [`@wthek/typebox-transformer`](https://www.npmjs.com/package/@wthek/typebox-transformer)                                                                                           |
+| MCP tool errors           | [`@wthek/mcp-error-formatter`](https://www.npmjs.com/package/@wthek/mcp-error-formatter)                                                                                           |
+| MCP server for agents     | [`@wthek/mcp`](https://www.npmjs.com/package/@wthek/mcp)                                                                                                                           |
 
-### Usage
-```bash
-npx @wthek/error-handling [command] [options]
-```
+The skill is for the 2.x line of these packages. For a project still on 1.x, it upgrades them all together first.
 
-### Commands
-| Command | Description |
-| :--- | :--- |
-| `install` | Installs the skill into the selected directory (default command). |
+## Agents without skill support
 
-### Options
-| Option | Description |
-| :--- | :--- |
-| `--workspace`, `-w` | Install into the current workspace at `.agents/skills/wthek-error-handling` (default). |
-| `--global`, `-g` | Install into global Antigravity config at `~/.gemini/config/plugins/wthek-error-handling`. |
-| `--github` | Install into `.github/skills/wthek-error-handling`. |
-| `--dest <path>` | Install into a custom directory path. |
-| `--help`, `-h` | Display the CLI help message. |
-
----
-
-## AI Agent Integration
-
-When building with AI coding assistants (Claude Code, Cursor, GitHub Copilot, Antigravity, Devin), install this skill into your workspace:
-
-```bash
-npx @wthek/error-handling
-```
-
-And add the following directive to your project's `.cursorrules`, `.github/copilot-instructions.md`, or system prompt:
+Point the agent at the installed skill from its rules file (`.cursorrules`, `.github/copilot-instructions.md`, `AGENTS.md`):
 
 ```markdown
-### WTHek Error Handling Skill Rule
-- Follow the error handling conventions, decision trees, and recipes in `.agents/skills/wthek-error-handling/SKILL.md`.
-- Throw structured `KitHttpError` classes from `http-error-kit` instead of mutating response status directly.
-- Utilize RFC 9110 status codes from `http-response-status-code`.
-- Transform validation errors using `@wthek/*-transformer` packages.
-- Format MCP tool errors using `@wthek/mcp-error-formatter`.
+### Error handling
+
+- Follow `.agents/skills/wthek-error-handling/SKILL.md` and its references for HTTP error handling.
+- Throw error classes from `http-error-kit`; don't set error statuses on the response by hand.
+- Register the @wthek adapter's error and not-found handlers with `handleUnknownErrors: true`.
+- Use status constants from `http-response-status-code`.
 ```
+
+## Migrating from 1.x
+
+- The default install folder is `.claude/skills/wthek-error-handling` (1.x: `.agents/skills`). Pass `--agents` for the old folder.
+- `--global` installs for Claude Code in `~/.claude/skills`. The Antigravity plugin install that 1.x did with `--global` is now `--antigravity`; `installSkill({ global: true })` changed the same way.
+- Unknown options and a second target are errors (1.x ignored them), and output goes to standard output instead of the terminal device.
+- The skill teaches the 2.x packages. Run `npx @wthek/error-handling` again to replace an installed 1.x copy.
 
 ---
 
@@ -273,7 +164,7 @@ The original author of the project is [Himanshu Bansal][skillnter]
 **This is all voluntary work**, so if you want to support my efforts you can:
 
 - [Buy Me A Coffee](https://www.buymeacoffee.com/skillnter)
-- [PayPal](https://www.paypal.com/paypalme/skillnter)
+- [PayPal](https://www.paypal.com/paypalme/skillnte)
 - [GitHub Sponsors](https://github.com/sponsors/Skillnter)
 - [Patreon](https://www.patreon.com/skillnter)
 - [Open Collective](https://opencollective.com/skillnter)

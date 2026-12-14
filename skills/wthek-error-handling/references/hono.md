@@ -1,151 +1,100 @@
-# Hono Error Handling with @wthek
+# Hono with @wthek/hono-middleware
 
-Guide for implementing `@wthek/hono-middleware`.
-
----
-
-## Installation
+Hono 4 on Node.js 18 or later, Bun, Deno and Cloudflare Workers.
 
 ```bash
-npm install @wthek/hono-middleware http-error-kit http-response-status-code
+npm install @wthek/hono-middleware http-error-kit
 ```
 
-**Peer dependency:** `hono >= 4.0.0`
-**Multi-runtime:** Node.js, Cloudflare Workers, Deno, Bun
-
----
-
-## 1. Global Setup (`KitHonoMiddleware`)
-
-Attaches the error handler across the entire Hono application instance via `app.onError`:
+## Setup
 
 ```typescript
 import { Hono } from "hono";
-import { KitHonoMiddleware } from "@wthek/hono-middleware";
-import { KitHttpError } from "http-error-kit";
-import { NOT_FOUND } from "http-response-status-code";
+import {
+  KitHonoMiddleware,
+  KitHonoNotFoundHandler,
+} from "@wthek/hono-middleware";
+import { NotFoundError } from "http-error-kit";
 
 const app = new Hono();
 
+// Before the routes: every error, then unknown routes
+KitHonoMiddleware(app, { log: true, handleUnknownErrors: true });
+app.notFound(KitHonoNotFoundHandler());
+
 app.get("/users/:id", (c) => {
-    throw new KitHttpError(NOT_FOUND, "User Not Found", { id: c.req.param("id") });
+  throw new NotFoundError(`User ${c.req.param("id")} not found`);
 });
 
-// Attach global error handler
-KitHonoMiddleware(app, {
-    log: true,
-    handleUnknownErrors: true,
-});
-
+// Bun, Deno and Cloudflare Workers serve the default export
 export default app;
 ```
 
----
-
-## 2. Standalone Error Handler (`KitHonoErrorHandler`)
-
-Returns a Hono-compatible `ErrorHandler` function for `app.onError()` or sub-routers:
+On Node.js, serve it with `@hono/node-server`:
 
 ```typescript
+import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { KitHonoErrorHandler } from "@wthek/hono-middleware";
+
+declare const app: Hono;
+
+serve({ fetch: app.fetch, port: 3000 });
+```
+
+Call `KitHonoMiddleware(app)` before defining routes. It also catches thrown values that aren't `Error`s. `app.onError(KitHonoErrorHandler(opts))` registers only the error handler; prefer `KitHonoMiddleware`. Both accept a typed app, `Hono<{ Bindings: ...; Variables: ... }>`.
+
+## Request bodies and validation
+
+`c.req.json()` throws a plain `SyntaxError` for a malformed body, which the handler can't tell from a bug and answers with a 500. Read the body through a helper that throws a `BadRequestError`, and parse it with a helper that throws through the transformer ([valibot.md](./valibot.md)):
+
+```typescript
+import { Hono, type Context } from "hono";
+import * as v from "valibot";
+import { KitValibotTransformer } from "@wthek/valibot-transformer";
+import { KitHonoMiddleware } from "@wthek/hono-middleware";
+import { BadRequestError } from "http-error-kit";
+import { CREATED } from "http-response-status-code";
+
+async function readJson(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new BadRequestError("Request body is not valid JSON");
+  }
+}
+
+const CreateUser = v.object({
+  name: v.pipe(v.string(), v.minLength(1)),
+  age: v.pipe(v.number(), v.integer(), v.minValue(18)),
+});
+
+function parseCreateUser(data: unknown) {
+  try {
+    return v.parse(CreateUser, data);
+  } catch (err) {
+    KitValibotTransformer(err);
+  }
+}
 
 const app = new Hono();
+KitHonoMiddleware(app, { handleUnknownErrors: true });
 
-app.onError(
-    KitHonoErrorHandler({
-        log: (err, c) => console.error(`Error on ${c.req.method} ${c.req.path}:`, err),
-        handleUnknownErrors: true,
-    })
+app.post("/users", async (c) =>
+  Response.json(parseCreateUser(await readJson(c)), { status: CREATED }),
 );
 ```
 
----
+Hono types `c.json()`'s status as a union of literals, and the constants are typed `number`, so return a standard `Response` when the status is a constant.
 
-## With Zod Validation
+## Options
 
-```typescript
-import { fromZodError } from "@wthek/zod-transformer";
-import { z } from "zod";
-import { UNPROCESSABLE_ENTITY } from "http-response-status-code";
+| Option                | Type                                                | Default | Effect                                                                         |
+| --------------------- | --------------------------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `handleUnknownErrors` | `boolean`                                           | `false` | Unknown errors get a 500 in the kit's format; `HTTPException` keeps its status |
+| `log`                 | `boolean \| ((error: unknown, c: Context) => void)` | `false` | `true` logs with `console.error`; a function receives the original error       |
 
-app.post("/users", async (c) => {
-    const body = await c.req.json();
-    try {
-        const user = UserSchema.parse(body);
-        return c.json({ success: true, data: user }, 201);
-    } catch (error) {
-        const kitError = fromZodError(error, { statusCode: UNPROCESSABLE_ENTITY });
-        if (kitError) throw kitError;
-        throw error;
-    }
-});
-```
+## What the handler does
 
-## With Valibot Validation
-
-```typescript
-import { KitValibotTransformer } from "@wthek/valibot-transformer";
-import * as v from "valibot";
-import { UNPROCESSABLE_ENTITY } from "http-response-status-code";
-
-app.post("/users", async (c) => {
-    const body = await c.req.json();
-    try {
-        const user = v.parse(UserSchema, body);
-        return c.json(user, 201);
-    } catch (error) {
-        KitValibotTransformer(error, { statusCode: UNPROCESSABLE_ENTITY });
-    }
-});
-```
-
-## With TypeBox Validation
-
-```typescript
-import { KitTypeBoxTransformer } from "@wthek/typebox-transformer";
-import { Value } from "@sinclair/typebox/value";
-import { Type } from "@sinclair/typebox";
-
-const UserSchema = Type.Object({ name: Type.String(), age: Type.Number({ minimum: 18 }) });
-
-app.post("/users", async (c) => {
-    const body = await c.req.json();
-    try {
-        Value.Assert(UserSchema, body);
-        return c.json(body, 201);
-    } catch (error) {
-        KitTypeBoxTransformer(error);
-    }
-});
-```
-
----
-
-## Options Reference
-
-```typescript
-interface IKitHonoMiddlewareOptions {
-    // When true, logs via console.error.
-    // When a callback is provided, receives (error: unknown, c: Context).
-    log?: boolean | ((error: unknown, c: Context) => void);
-
-    // When true, catches any uncaught non-KitHttpError and formats as a 500 response.
-    handleUnknownErrors?: boolean;
-}
-```
-
----
-
-## Error Handling Behavior
-
-1. **KitHttpError / KitGeneralError**: Extracts `statusCode` via `error.getInputs()`, serializes via `error.toJSON()`, returns `c.json(payload, statusCode)`.
-2. **Unknown errors + `handleUnknownErrors: true`**: Returns `c.json({ statusCode: 500, message: "Internal Server Error" }, 500)`.
-3. **Unknown errors + `handleUnknownErrors: false`**: Returns `c.text(error.message, 500)`.
-4. **Internal failure**: Returns `c.text("Internal Server Error", 500)` as ultimate fallback.
-
-## Key Differences from Other Frameworks
-
-- Uses `app.onError()` handler (not middleware chain or event)
-- No Express-style pipeline ordering — error handler is a single registered function
-- Uses `KitZodTransformer` / `KitValibotTransformer` / `KitTypeBoxTransformer` (manual), not interceptors
+- Kit errors: their status, headers and body. Headers set earlier with `c.header()` (CORS) are kept.
+- `HTTPException`: its own status. With `handleUnknownErrors`, in the kit's format; a 5xx keeps only its status phrase. An `HTTPException` built with a `res` is sent as that response.
+- Other errors: 500. With `handleUnknownErrors` in the kit's format, otherwise the text "Internal Server Error".

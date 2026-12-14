@@ -1,81 +1,70 @@
-# Fastify Error Handling with @wthek
+# Fastify with @wthek/fastify-middleware
 
-Guide for implementing `@wthek/fastify-middleware`.
-
----
-
-## Installation
+Fastify 4 or 5, Node.js 18 or later.
 
 ```bash
-npm install @wthek/fastify-middleware http-error-kit http-response-status-code
+npm install @wthek/fastify-middleware http-error-kit
 ```
 
-## Two Modes of Usage
-
-`@wthek/fastify-middleware` supports two approaches depending on whether you are configuring the global application instance or a scoped plugin context:
-
-### 1. Global Setup (`KitFastifyMiddleware`)
-
-Attaches the error handler directly across the entire Fastify application instance:
+## Setup
 
 ```typescript
 import Fastify from "fastify";
-import { KitFastifyMiddleware } from "@wthek/fastify-middleware";
+import {
+  KitFastifyMiddleware,
+  KitFastifyNotFoundHandler,
+} from "@wthek/fastify-middleware";
+import { NotFoundError } from "http-error-kit";
 
-const app = Fastify({ logger: true });
+const app = Fastify();
 
-// Setup routes
-app.get("/items", async () => {
-    // route logic
+// Before the routes: every error, then unknown routes
+KitFastifyMiddleware(app, { log: true, handleUnknownErrors: true });
+app.setNotFoundHandler(KitFastifyNotFoundHandler());
+
+app.get<{ Params: { id: string } }>("/users/:id", async (request) => {
+  throw new NotFoundError(`User ${request.params.id} not found`);
 });
 
-// Configure global error handler
-KitFastifyMiddleware(app, {
-    log: true,                 // Uses Fastify's built-in Pino logger (request.log.error)
-    handleUnknownErrors: true, // Converts unexpected runtime crashes to 500 JSON
-});
-
-await app.listen({ port: 3000 });
+app.listen({ port: 3000 });
 ```
 
-### 2. Scoped Plugin Setup (`KitFastifyErrorHandler`)
+## One plugin only
 
-Returns a pure error-handling function compatible with `fastify.setErrorHandler` or encapsulated plugins:
+`KitFastifyErrorHandler(opts)` returns the handler, for `setErrorHandler()` inside a plugin. Routes outside the plugin keep their own error handler.
 
 ```typescript
 import Fastify from "fastify";
 import { KitFastifyErrorHandler } from "@wthek/fastify-middleware";
+import { ForbiddenError } from "http-error-kit";
 
 const app = Fastify();
 
-// Use directly in setErrorHandler
-app.setErrorHandler(
-    KitFastifyErrorHandler({
-        log: (err, req) => req.log.error({ err }, "Custom error message"),
-        handleUnknownErrors: true,
-    })
-);
-
-// Or inside a scoped Fastify plugin
-app.register(async function apiV1(instance) {
-    instance.setErrorHandler(KitFastifyErrorHandler());
-    
-    instance.get("/test", async () => {
-        // ...
+app.register(
+  async (admin) => {
+    admin.setErrorHandler(
+      KitFastifyErrorHandler({ handleUnknownErrors: true }),
+    );
+    admin.get("/stats", async () => {
+      throw new ForbiddenError("Admins only");
     });
-}, { prefix: "/api/v1" });
+  },
+  { prefix: "/admin" },
+);
 ```
 
-## Options Reference
+## Options
 
-```typescript
-interface IKitFastifyMiddlewareOptions {
-    // When true, uses Fastify's built-in Pino logger (`request.log.error`).
-    // When a callback is provided, receives (error: unknown, req: FastifyRequest).
-    log?: boolean | ((error: unknown, req: FastifyRequest) => void);
+| Option                | Type                                                         | Default | Effect                                                                                   |
+| --------------------- | ------------------------------------------------------------ | ------- | ---------------------------------------------------------------------------------------- |
+| `handleUnknownErrors` | `boolean`                                                    | `false` | Unknown errors get a 500 in the kit's format; Fastify's own 4xx errors keep their status |
+| `log`                 | `boolean \| ((error: unknown, req: FastifyRequest) => void)` | `false` | `true` logs with `request.log.error`; a function receives the original error             |
 
-    // When true, catches any uncaught non-KitHttpError and formats as a 500 response.
-    handleUnknownErrors?: boolean;
-}
-```
+## What the handler does
 
+- Kit errors: their status, headers and body (your format or Problem Details), whatever the route's response schema says.
+- Fastify's own 4xx errors with `handleUnknownErrors`: schema validation, invalid JSON, body too large, unsupported media type. Schema validation errors list their issues in `details.issues` (or `invalidParams`), each with `path` (such as `body/age`), `message` and `keyword`.
+- Other errors with `handleUnknownErrors`: a 500 "Internal Server Error".
+- Without `handleUnknownErrors`, errors that aren't kit errors go to the next error handler; a 5xx arrives as `Error("Internal Server Error")` with the original as its `cause`.
+
+Validating in the handler with Zod, Valibot or TypeBox works as in [zod.md](./zod.md): throw from a parse helper and the handler sends the 400.

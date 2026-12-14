@@ -1,84 +1,109 @@
-# NestJS Error Handling with @wthek
+# NestJS with @wthek/nestjs-middleware
 
-Guide for implementing `@wthek/nestjs-middleware`.
-
----
-
-## Installation
+NestJS 8 to 11 on the Express or Fastify adapter, Node.js 18 or later.
 
 ```bash
-npm install @wthek/nestjs-middleware http-error-kit http-response-status-code
+npm install @wthek/nestjs-middleware http-error-kit
 ```
 
-Also ensure the underlying platform adapter package is installed:
-- For Express (default): `@wthek/express-middleware`
-- For Fastify: `@wthek/fastify-middleware`
+## Setup in `main.ts`
 
----
-
-## 1. Global Filter Registration (in `main.ts`)
-
-NestJS applications can apply `KitExceptionFilter` globally. The filter automatically detects whether your application is running on the **Express** or **Fastify** adapter:
+`KitNestJsMiddleware(app, opts)` registers `KitNestJsExceptionFilter` as a global exception filter.
 
 ```typescript
+import "reflect-metadata";
+import { Controller, Get, Module, Param } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { AppModule } from "./app.module";
-import { KitExceptionFilter } from "@wthek/nestjs-middleware";
+import { KitNestJsMiddleware } from "@wthek/nestjs-middleware";
+import { NotFoundError } from "http-error-kit";
+
+@Controller("users")
+class UsersController {
+  @Get(":id")
+  find(@Param("id") id: string) {
+    throw new NotFoundError(`User ${id} not found`);
+  }
+}
+
+@Module({ controllers: [UsersController] })
+class AppModule {}
 
 async function bootstrap() {
-    const app = await NestFactory.create(AppModule);
-
-    // Apply the Kit exception filter globally with options
-    app.useGlobalFilters(
-        new KitExceptionFilter({
-            log: true,
-            handleUnknownErrors: true,
-        })
-    );
-
-    await app.listen(3000);
+  const app = await NestFactory.create(AppModule);
+  KitNestJsMiddleware(app, { log: true, handleUnknownErrors: true });
+  await app.listen(3000);
 }
 bootstrap();
 ```
 
----
+## Setup as a provider
 
-## 2. Module Provider Registration (in `app.module.ts`)
-
-Alternatively, register the filter as an `APP_FILTER` provider to allow dependency injection (such as custom NestJS loggers):
+To register the filter in a module instead (it then applies in e2e tests that build the module without `main.ts`), provide it as `APP_FILTER`:
 
 ```typescript
 import { Module } from "@nestjs/common";
-import { APP_FILTER } from "@nestjs/core";
-import { KitExceptionFilter } from "@wthek/nestjs-middleware";
+import { APP_FILTER, HttpAdapterHost } from "@nestjs/core";
+import { KitNestJsExceptionFilter } from "@wthek/nestjs-middleware";
 
 @Module({
-    providers: [
-        {
-            provide: APP_FILTER,
-            useValue: new KitExceptionFilter({
-                log: (error, req) => {
-                    console.error("NestJS Error caught:", error);
-                },
-                handleUnknownErrors: true,
-            }),
-        },
-    ],
+  providers: [
+    {
+      provide: APP_FILTER,
+      useFactory: (host: HttpAdapterHost) =>
+        new KitNestJsExceptionFilter(
+          { log: true, handleUnknownErrors: true },
+          host.httpAdapter,
+        ),
+      inject: [HttpAdapterHost],
+    },
+  ],
 })
 export class AppModule {}
 ```
 
----
+The class is `KitNestJsExceptionFilter`. There is no `KitExceptionFilter`.
 
-## Options Reference
+## Validation with Zod
+
+A pipe that throws through the transformer:
 
 ```typescript
-interface IKitNestJsMiddlewareOptions {
-    // Optional logger flag or custom callback:
-    log?: boolean | ((error: unknown, req: unknown) => void);
+import { Body, Controller, Post, type PipeTransform } from "@nestjs/common";
+import { z } from "zod";
+import { KitZodTransformer } from "@wthek/zod-transformer";
 
-    // When true, wraps unexpected runtime errors in a structured 500 JSON response:
-    handleUnknownErrors?: boolean;
+class ZodPipe<T> implements PipeTransform<unknown, T> {
+  constructor(private readonly schema: z.ZodType<T>) {}
+
+  transform(value: unknown): T {
+    try {
+      return this.schema.parse(value);
+    } catch (err) {
+      KitZodTransformer(err);
+    }
+  }
+}
+
+const CreateUser = z.object({ name: z.string().min(1) });
+
+@Controller("users")
+export class UsersController {
+  @Post()
+  create(@Body(new ZodPipe(CreateUser)) body: z.infer<typeof CreateUser>) {
+    return body;
+  }
 }
 ```
 
+## Options
+
+| Option                | Type                                                  | Default | Effect                                                                                  |
+| --------------------- | ----------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `handleUnknownErrors` | `boolean`                                             | `false` | Unknown errors get a 500 in the kit's format; Nest's `HttpException`s keep their status |
+| `log`                 | `boolean \| ((error: unknown, req: unknown) => void)` | `false` | `true` logs with Nest's `Logger`; a function receives the original error                |
+
+## What the filter does
+
+- Kit errors thrown in controllers, guards, pipes and interceptors: their status, headers and body.
+- With `handleUnknownErrors`: an `HttpException` keeps its status in the kit's format, with its message when 4xx. `ValidationPipe` messages become `details.issues` (or `invalidParams`). Unknown routes are answered as a kit 404.
+- Decorators need `experimentalDecorators` and `emitDecoratorMetadata` in `tsconfig.json`, as in every NestJS project.

@@ -1,11 +1,10 @@
 {
   "name": "wthek-error-handling",
   "displayName": "WTHek Error Handling",
-  "description": "Standardized HTTP error handling, RFC-7807/9457 Problem Details, status codes, and validation error pipelines (Zod, Valibot, TypeBox) for Express, Fastify, Hono, Koa, NestJS, and MCP.",
+  "description": "HTTP error handling with the @wthek 2.x packages, http-error-kit and http-response-status-code: error middleware, RFC 9457 Problem Details, status codes and Zod, Valibot and TypeBox validation errors for Express, Fastify, Hono, Koa, NestJS, Restify, Next.js, Workers, Elysia, Oak, GraphQL, tRPC, Connect RPC and MCP.",
   "suggestedPrompts": [
-    "Add standardized error handling to my Express API",
-    "Configure RFC-7807 problem details in Hono",
-    "Transform TypeBox validation errors with http-error-kit"
+    "Add error handling with @wthek to my Express API",
+    "Return RFC 9457 Problem Details from my Fastify routes",
+    "Upgrade my project from @wthek 1.x to 2.x"
   ]
 }
-

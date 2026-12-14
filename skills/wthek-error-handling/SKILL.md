@@ -1,730 +1,312 @@
 ---
 name: wthek-error-handling
 description: >-
-  Use this skill whenever adding, refactoring, configuring, or standardizing HTTP error handling, validation error pipelines (Zod, Valibot, TypeBox), HTTP status code usage, or MCP error formatting in Express, Fastify, Hono, Koa, NestJS, Restify, Next.js, Cloudflare Workers, Elysia (Bun), Oak (Deno), GraphQL, tRPC, ConnectRPC, Node.js applications, or Model Context Protocol servers using @wthek packages, http-error-kit, and http-response-status-code.
+  Use when adding, reviewing, refactoring or upgrading HTTP error handling in a
+  JavaScript or TypeScript backend: error middleware, 404 handling, RFC 9457
+  Problem Details, HTTP status codes, validation errors from Zod, Valibot or
+  TypeBox, or MCP tool errors. Covers Express, Fastify, Hono, Koa, NestJS,
+  Restify, Next.js, Cloudflare Workers, Elysia, Oak, GraphQL (Apollo, Yoga),
+  tRPC, Connect RPC and MCP servers, with the @wthek 2.x packages,
+  http-error-kit 2.x and http-response-status-code 2.x.
 ---
 
-# WTHek Error Handling Skill
+# WTHek error handling (2.x)
 
-This skill guides the implementation of standardized, production-safe HTTP error handling and validation error pipelines using the `@wthek` ("What The HEK") extension suite powered by [`http-error-kit`](https://www.npmjs.com/package/http-error-kit) and [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code).
+Code throws named errors from [`http-error-kit`](https://www.npmjs.com/package/http-error-kit) (`NotFoundError`, `BadRequestError`, ...). One `@wthek` adapter per framework turns anything thrown into the HTTP response:
 
----
+- **Kit errors** keep their status, headers and body.
+- **The framework's own 4xx errors** (bad JSON, body too large, unknown route) keep their status.
+- **Everything else** becomes a 500 whose message is only "Internal Server Error". The original error is logged, never sent.
 
-## 1. Package Decision Matrix
+Status codes come from [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code) constants instead of numbers.
 
-Inspect the project's `package.json` to identify the framework and validation libraries in use, then select the appropriate packages:
+This skill covers the 2.x line. Every `@wthek` package, `http-error-kit` and `http-response-status-code` are 2.x together; never mix them with 1.x.
 
-| Framework / Need | Primary Package | Companion Validation Package |
-| :--- | :--- | :--- |
-| **Express.js** | `@wthek/express-middleware` | `@wthek/zod-express-interceptor` (if Zod) · `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Fastify** | `@wthek/fastify-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Hono** | `@wthek/hono-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Koa** | `@wthek/koa-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **NestJS** | `@wthek/nestjs-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Restify** | `@wthek/restify-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Next.js (App Router / Server Actions)** | `@wthek/next-error-handler` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Cloudflare Workers / Fetch API** | `@wthek/workers-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Elysia.js (Bun)** | `@wthek/elysia-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Oak (Deno / Node.js)** | `@wthek/oak-middleware` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **GraphQL (Apollo / Yoga)** | `@wthek/graphql-error-formatter` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **tRPC** | `@wthek/trpc-transformer` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **ConnectRPC / gRPC** | `@wthek/connect-interceptor` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
-| **Framework-Agnostic / Utils** | `http-error-kit` | `@wthek/zod-transformer` · `@wthek/valibot-transformer` · `@wthek/typebox-transformer` |
+## 1. Workflow
 
-### Companion Packages (always install alongside)
+1. **Read `package.json`.** Find the framework, the validation library and any installed `@wthek/*`, `http-error-kit` or `http-response-status-code` versions.
+2. **Upgrade 1.x first.** If any of them is 1.x, upgrade all of them to 2.x together, then fix the code: [references/upgrading.md](./references/upgrading.md).
+3. **Install the adapter and the kit.** `http-error-kit` is a peer dependency in 2.x, so install it next to the adapter, with the transformer and the validation library if the project validates input:
 
-| Package | Purpose |
-| :--- | :--- |
-| [`http-error-kit`](https://www.npmjs.com/package/http-error-kit) | Core error classes (`KitHttpError`, `KitGeneralError`, 42 named error classes) and formatter configuration (`KitHttpErrorConfig`) |
-| [`http-response-status-code`](https://www.npmjs.com/package/http-response-status-code) | Type-safe, tree-shakeable HTTP status code constants and utilities |
-| [`@wthek/mcp-error-formatter`](https://www.npmjs.com/package/@wthek/mcp-error-formatter) | Formats errors and `KitHttpError` instances into MCP tool results (`CallToolResult`), JSON-RPC 2.0 errors, and `KitHttpErrorConfig` formatters |
-| [`@wthek/mcp`](https://www.npmjs.com/package/@wthek/mcp) | Standalone local MCP server providing AI agents with HTTP standards lookup, framework recipes, and code anti-pattern audits |
+   ```bash
+   npm install @wthek/fastify-middleware http-error-kit @wthek/zod-transformer zod
+   ```
 
----
+   Add `http-response-status-code` when the code imports status constants; the adapters no longer install it.
 
-## 2. Core API: `http-error-kit`
+4. **Wire the adapter** as the framework's reference shows (section 2): the error handler, the not-found handler, and `handleUnknownErrors: true`.
+5. **Replace hand-written error responses** with thrown named errors (section 3A).
+6. **Verify** with the checklist in section 8.
 
-### Three Import Paths
+## 2. Package matrix
 
-| Import Path | Base Class | Formatter Support | Use Case |
-| :--- | :--- | :--- | :--- |
-| `http-error-kit` (default) | Dynamic — delegates to `KitHttpError` or `KitGeneralError` | Yes (when configured) | Standard usage |
-| `http-error-kit/http` | Always `KitHttpError` | Yes (global + instance) | When you always want formatter support |
-| `http-error-kit/generic` | Always `KitGeneralError` | No (static format) | Lightweight, no formatter needed |
+| Framework               | Package                          | Register the error handler                                           | Unknown routes                                             | Reference                                         |
+| ----------------------- | -------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- |
+| Express 4, 5            | `@wthek/express-middleware`      | `app.use(KitExpressMiddleware(opts))` after all routes               | `app.use(KitExpressNotFoundHandler())` before it           | [express.md](./references/express.md)             |
+| Fastify 4, 5            | `@wthek/fastify-middleware`      | `KitFastifyMiddleware(app, opts)` before the routes                  | `app.setNotFoundHandler(KitFastifyNotFoundHandler())`      | [fastify.md](./references/fastify.md)             |
+| Hono 4                  | `@wthek/hono-middleware`         | `KitHonoMiddleware(app, opts)` before the routes                     | `app.notFound(KitHonoNotFoundHandler())`                   | [hono.md](./references/hono.md)                   |
+| Koa 2, 3                | `@wthek/koa-middleware`          | `KitKoaMiddleware(app, opts)` at the top of the stack                | `app.use(KitKoaNotFoundHandler())` right after it          | [koa.md](./references/koa.md)                     |
+| NestJS 8 to 11          | `@wthek/nestjs-middleware`       | `KitNestJsMiddleware(app, opts)` in `bootstrap()`                    | Answered by the same filter                                | [nestjs.md](./references/nestjs.md)               |
+| Restify 10, 11          | `@wthek/restify-middleware`      | `server.on("restifyError", KitRestifyMiddleware(opts))`              | `server.on("NotFound", KitRestifyNotFoundHandler())`       | [restify.md](./references/restify.md)             |
+| Next.js 13.2 to 16      | `@wthek/next-error-handler`      | Wrap each route handler in `KitNextRouteHandler(handler, opts)`      | `KitNextNotFoundHandler()` in `app/api/[...path]/route.ts` | [edge-runtimes.md](./references/edge-runtimes.md) |
+| Cloudflare Workers      | `@wthek/workers-middleware`      | `fetch: KitWorkersMiddleware(handler, opts)`                         | Return `KitWorkersNotFoundHandler()(request)`              | [edge-runtimes.md](./references/edge-runtimes.md) |
+| Elysia 1 (Bun)          | `@wthek/elysia-middleware`       | `KitElysiaMiddleware(app, opts)` before the routes                   | Answered by the same handler                               | [edge-runtimes.md](./references/edge-runtimes.md) |
+| Oak 17 (Deno, Node.js)  | `@wthek/oak-middleware`          | `app.use(KitOakMiddleware(opts))` at the top of the stack            | `app.use(KitOakNotFoundHandler())` right after it          | [edge-runtimes.md](./references/edge-runtimes.md) |
+| GraphQL (Apollo, Yoga)  | `@wthek/graphql-error-formatter` | Apollo `formatError`; Yoga `maskedErrors.maskError`                  | n/a                                                        | [protocols.md](./references/protocols.md)         |
+| tRPC 10, 11             | `@wthek/trpc-transformer`        | `initTRPC.create({ errorFormatter: createKitErrorFormatter(opts) })` | n/a                                                        | [protocols.md](./references/protocols.md)         |
+| Connect RPC 2           | `@wthek/connect-interceptor`     | `interceptors: [KitConnectInterceptor(opts)]`                        | n/a                                                        | [protocols.md](./references/protocols.md)         |
+| MCP servers and clients | `@wthek/mcp-error-formatter`     | `return toMcpToolResult(err)` in each tool's `catch`                 | n/a                                                        | [mcp.md](./references/mcp.md)                     |
 
-### KitHttpError Class
+Validation libraries:
 
-The primary error class. All `@wthek` middleware packages catch instances of this class (and `KitGeneralError`).
+| Library                                                   | Package                                                                    | Reference                             |
+| --------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------- |
+| Zod 3.22+, 4, Zod Mini                                    | `@wthek/zod-transformer`; on Express also `@wthek/zod-express-interceptor` | [zod.md](./references/zod.md)         |
+| Valibot 1                                                 | `@wthek/valibot-transformer`                                               | [valibot.md](./references/valibot.md) |
+| TypeBox 1 (`typebox`), 0.32 to 0.34 (`@sinclair/typebox`) | `@wthek/typebox-transformer`                                               | [typebox.md](./references/typebox.md) |
+
+Every package needs Node.js 18 or later (Bun, Deno and Workers for the adapters made for them). Complete, runnable apps are in [examples/](./examples/).
+
+## 3. Rules
+
+### A. Throw named errors
+
+Throw a class from `http-error-kit` wherever the problem is found: in a route, a service or a repository. Don't build error responses by hand.
 
 ```typescript
-import { KitHttpError } from "http-error-kit";
-import { NOT_FOUND, BAD_REQUEST } from "http-response-status-code";
+import express from "express";
+import { ConflictError, NotFoundError } from "http-error-kit";
+import { CREATED } from "http-response-status-code";
 
-// Basic usage
-throw new KitHttpError(NOT_FOUND, "User not found");
+declare function findUser(id: string): Promise<{ id: string } | undefined>;
+declare function emailTaken(email: string): Promise<boolean>;
 
-// With details
-throw new KitHttpError(BAD_REQUEST, "Invalid input", { field: "email" });
+const app = express();
+app.use(express.json());
 
-// With additional args (spread onto instance or passed to formatter)
-throw new KitHttpError(BAD_REQUEST, "Validation failed", { issues: [...] }, { requestId: "abc" });
+app.get("/users/:id", async (req, res) => {
+  const user = await findUser(req.params.id);
+  // Avoid: res.status(404).json({ error: "not found" })
+  if (!user) throw new NotFoundError(`User ${req.params.id} not found`);
+  res.json(user);
+});
+
+app.post("/users", async (req, res) => {
+  // The second argument is machine-readable detail for the client
+  if (await emailTaken(req.body.email)) {
+    throw new ConflictError("Email already registered", { field: "email" });
+  }
+  res.status(CREATED).json(req.body);
+});
 ```
 
-#### Constructor
+- Never `throw new Error()` for a client error: it becomes a 500. Never throw a string or an object literal.
+- Every class takes `(message?, details?, ...args)`. Without a message, the status phrase is the message.
+- Use the 2.x names for 413, 414, 416 and 422: `ContentTooLargeError`, `UriTooLongError`, `RangeNotSatisfiableError`, `UnprocessableContentError`. The 1.x names still work but are deprecated.
+- For a status without a class, use `new KitHttpError(statusCode, message, details)` with a constant from `http-response-status-code`.
+- Adapters treat an error as a client error only when its origin is certain: a kit error, or one the framework marks itself (Express's body parser, Koa's `ctx.throw(400)`, Nest's `HttpException`). Everything else is a masked 500. On Hono, Next.js and Workers, `await req.json()` throws a plain `SyntaxError` for a malformed body, which can't be told apart from a server bug, so the code that reads the body throws the `BadRequestError` ([hono.md](./references/hono.md), [edge-runtimes.md](./references/edge-runtimes.md)).
+
+### B. Turn on `handleUnknownErrors`
+
+Every adapter takes `{ log, handleUnknownErrors }`, and `handleUnknownErrors` is off by default. Turn it on: unknown errors are then answered with a 500 in the same format as every other error, the framework's own 4xx errors keep their status, and nothing about an unknown error is sent. Set `log: true` (or a function) so the original error reaches your logs.
+
+### C. Register in the right place
+
+- **Express**: the error middleware is the last `app.use()`, after the routes. The Zod interceptor and the not-found handler go between the routes and it.
+- **Koa, Oak**: the error middleware is the first `app.use()`, because it wraps everything after it. The not-found handler comes right after it.
+- **Fastify, Hono, Elysia**: call `KitFastifyMiddleware(app)`, `KitHonoMiddleware(app)` or `KitElysiaMiddleware(app)` before defining routes.
+- **Next.js**: there is no global error middleware. Wrap every route handler export and every server action.
+
+### D. Answer unknown routes in the same format
+
+Register the adapter's not-found handler (section 2), so a wrong URL gets a JSON (or Problem Details) 404 instead of the framework's HTML page.
+
+### E. Configure the response format once, at startup
+
+`KitHttpErrorConfig.useProblemDetails()` or `KitHttpErrorConfig.configureFormatter(fn)` runs once, before the server starts. An error takes its format when it is created, so errors created before the call keep the default format. See [formatters.md](./references/formatters.md).
+
+### F. Writing your own error handler
+
+When no adapter fits, call `serializeKitError(err, { handleUnknownErrors: true })`. It returns `{ status, headers, contentType, body }` for anything thrown, never throws, and returns only headers that are safe to send. Check that the response hasn't started first.
 
 ```typescript
-new KitHttpError(statusCode: number, message: string, details?: unknown, ...args: unknown[])
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
+import { serializeKitError } from "http-error-kit";
+
+const app = express();
+
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  // Once the response has started, only Express can end it
+  if (res.headersSent) return next(err);
+  console.error(err);
+  const out = serializeKitError(err, { handleUnknownErrors: true });
+  res
+    .status(out.status)
+    .set(out.headers)
+    .type(out.contentType)
+    .send(JSON.stringify(out.body));
+});
 ```
 
-#### Properties
+For the Fetch API (Workers, Bun, Deno, Next.js), a kit error converts itself: `return err.toResponse()`. Check it is one with `isKitError(err)` first; `instanceof` misses errors from a second copy or the other module build of the kit.
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `statusCode` | `number` | HTTP status code |
-| `message` | `string` | Error message (inherited from `Error`) |
-| `details` | `unknown` | Additional contextual information |
-| `headers` | `Record<string, string> \| undefined` | HTTP response headers (e.g. WWW-Authenticate, Retry-After) |
+### G. Code style
 
-#### Methods
+- `catch (err: unknown)`, never `catch (err: any)`.
+- No `try { ... } catch (err) { throw err; }`, and no empty `catch {}`: catch only to convert, add context or clean up.
+- Don't send `err.stack`, `err.message` of unknown errors, or database errors to the client.
+- Use status constants for success codes too: `res.status(CREATED)`, not `res.status(201)`.
+- Read optional status values with `??`, not `||`.
+- Attach response headers to the error: `new UnauthorizedError("Token expired").setHeader("WWW-Authenticate", "Bearer")`, `new TooManyRequestsError().setHeader("Retry-After", "60")`. Every adapter sends them.
 
-| Method | Returns | Description |
-| :--- | :--- | :--- |
-| `getInputs()` | `IRawInput` | Returns `{ statusCode, message, details, args }` — original constructor arguments |
-| `toJSON()` | `object` | Serializes using `instanceFormatter ?? defaultFormatter`, else `{ statusCode, message, details }` |
-| `setFormatter(fn)` | `this` | Sets an instance-level formatter; returns `this` for chaining |
-| `setHeader(name, value)` | `this` | Sets an individual response header; returns `this` for chaining |
-| `setHeaders(headers)` | `this` | Sets multiple response headers; returns `this` for chaining |
-| `toResponse(init?)` | `Response` | Converts error to a standard WHATWG Fetch `Response` (Next.js, Hono, Workers, Bun) |
+## 4. http-error-kit essentials
 
-### Type Guards
+| Export                                                                        | Use                                                                                       |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 42 named classes (`BadRequestError` ... `NetworkAuthenticationRequiredError`) | `new NotFoundError(message?, details?, ...args)`                                          |
+| `KitHttpError`                                                                | `new KitHttpError(statusCode, message, details?, ...args)`; follows the configured format |
+| `KitGeneralError`                                                             | Same arguments; always the default `{ statusCode, message, details }` format              |
+| `isKitError`, `isKitHttpError`, `isKitGeneralError`                           | Type guards that work across module builds and package copies                             |
+| `serializeKitError(err, { handleUnknownErrors: true })`                       | `{ status, headers, contentType, body }` for a custom error handler                       |
+| `err.toResponse(init?)`                                                       | A Fetch API `Response` (Node.js 18+, Workers, Bun, Deno)                                  |
+| `err.setHeader(name, value)`, `err.setHeaders(map)`                           | Response headers; chainable                                                               |
+| `err.setFormatter(fn)`                                                        | A format for this error only                                                              |
+| `KitHttpErrorConfig`                                                          | `useProblemDetails()`, `configureFormatter(fn)`, `resetFormatter()`                       |
 
-```typescript
-import { isKitError, isKitHttpError, isKitGeneralError } from "http-error-kit";
+Every error has `statusCode`, `message` and `name` (its class name, so logs read `NotFoundError: User 42 not found`), whatever the format. Entry points: `http-error-kit` (use this), `http-error-kit/http` (always `KitHttpError`), `http-error-kit/generic` (always `KitGeneralError`).
 
-try {
-    // ...
-} catch (err: unknown) {
-    if (isKitError(err)) {
-        // Safe access to statusCode, toJSON(), toResponse(), headers
-        return err.toResponse();
+## 5. Response formats
+
+Default format, `new NotFoundError("User 42 not found", { userId: "42" })`, sent as `application/json`:
+
+```json
+{
+  "statusCode": 404,
+  "message": "User 42 not found",
+  "details": { "userId": "42" }
+}
+```
+
+An unknown error with `handleUnknownErrors: true`:
+
+```json
+{ "statusCode": 500, "message": "Internal Server Error" }
+```
+
+RFC 9457 Problem Details after `KitHttpErrorConfig.useProblemDetails()`, sent as `application/problem+json`. `title` is the status phrase, the message is `detail`, an object `details` becomes extension members, and a third string argument becomes `instance`:
+
+```json
+{
+  "type": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.5",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "User 42 not found",
+  "userId": "42",
+  "instance": "/users/42"
+}
+```
+
+Validation errors from the transformers, default format and Problem Details (where the issues become `invalidParams`):
+
+```json
+{
+  "statusCode": 400,
+  "message": "Zod Validation Failed",
+  "details": {
+    "issues": [
+      {
+        "code": "too_small",
+        "path": ["age"],
+        "message": "Too small: expected number to be >=18",
+        "origin": "number",
+        "minimum": 18,
+        "inclusive": true
+      }
+    ]
+  }
+}
+```
+
+```json
+{
+  "type": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.1",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Zod Validation Failed",
+  "invalidParams": [
+    {
+      "code": "too_small",
+      "path": ["age"],
+      "message": "Too small: expected number to be >=18",
+      "origin": "number",
+      "minimum": 18,
+      "inclusive": true
     }
+  ]
 }
 ```
 
-- **`isKitError(err)`**: True for any `KitHttpError`, `KitGeneralError`, or named error class
-- **`isKitHttpError(err)`**: True for errors with configurable formatter support (`KitHttpError`)
-- **`isKitGeneralError(err)`**: True for lightweight errors (`KitGeneralError`)
+## 6. Validation
 
-### KitGeneralError Class
+Each transformer has a throwing and a non-throwing function:
 
-Lightweight alternative — same constructor as `KitHttpError` but without formatter support. Always serializes to `{ statusCode, message, details }`.
+| Package                      | Throws (`never`)                    | Returns `KitHttpError` or `null` | Default message               |
+| ---------------------------- | ----------------------------------- | -------------------------------- | ----------------------------- |
+| `@wthek/zod-transformer`     | `KitZodTransformer(err, opts?)`     | `fromZodError(err, opts?)`       | `"Zod Validation Failed"`     |
+| `@wthek/valibot-transformer` | `KitValibotTransformer(err, opts?)` | `fromValiError(err, opts?)`      | `"Valibot Validation Failed"` |
+| `@wthek/typebox-transformer` | `KitTypeBoxTransformer(err, opts?)` | `fromTypeBoxError(err, opts?)`   | `"TypeBox Validation Failed"` |
 
-### Named Error Classes (42 total)
-
-`http-error-kit` exports pre-built error classes for every HTTP 4xx/5xx status code. Each class has the signature:
-
-```typescript
-constructor(message?: string, details?: unknown, ...args: unknown[])
-```
-
-The `message` defaults to the HTTP status description if omitted.
-
-**4xx Client Errors:**
-`BadRequestError` (400), `UnauthorizedError` (401), `PaymentRequiredError` (402), `ForbiddenError` (403), `NotFoundError` (404), `MethodNotAllowedError` (405), `NotAcceptableError` (406), `ProxyAuthenticationRequiredError` (407), `RequestTimeoutError` (408), `ConflictError` (409), `GoneError` (410), `LengthRequiredError` (411), `PreconditionFailedError` (412), `RequestTooLongError` (413), `RequestUriTooLongError` (414), `UnsupportedMediaTypeError` (415), `RequestedRangeNotSatisfiableError` (416), `ExpectationFailedError` (417), `ImATeapotError` (418), `InsufficientSpaceOnResourceError` (419), `MethodFailureError` (420), `MisdirectedRequestError` (421), `UnprocessableEntityError` (422), `LockedError` (423), `FailedDependencyError` (424), `TooEarlyError` (425), `UpgradeRequiredError` (426), `PreconditionRequiredError` (428), `TooManyRequestsError` (429), `RequestHeaderFieldsTooLargeError` (431), `UnavailableForLegalReasonsError` (451)
-
-**5xx Server Errors:**
-`InternalServerError` (500), `NotImplementedError` (501), `BadGatewayError` (502), `ServiceUnavailableError` (503), `GatewayTimeoutError` (504), `HttpVersionNotSupportedError` (505), `VariantAlsoNegotiatesError` (506), `InsufficientStorageError` (507), `LoopDetectedError` (508), `NotExtendedError` (510), `NetworkAuthenticationRequiredError` (511)
-
-**Example usage:**
+- The status is 400. Pass `{ statusCode: UNPROCESSABLE_CONTENT, message: "..." }` to change it or the message.
+- The throwing form rethrows anything that is not a validation error unchanged, so `catch (err) { KitZodTransformer(err); }` is safe.
+- Issues never echo the request: the rejected value, received keys and nested union issues are left out. Use the original error for logs.
+- On Express with Zod, `@wthek/zod-express-interceptor` converts `ZodError`s anywhere in the app, so routes call `schema.parse()` directly.
 
 ```typescript
-import { NotFoundError, BadRequestError } from "http-error-kit";
-
-// No need to pass status code — it's built in
-throw new NotFoundError("User not found");
-throw new NotFoundError(); // defaults to "Not Found"
-throw new BadRequestError("Invalid email", { field: "email" });
-```
-
-### Formatter Configuration (`KitHttpErrorConfig`)
-
-Formatters control the shape of serialized error output (`toJSON()` / `res.send(error)`). The middleware packages call `res.send(error)` or `c.json(error.toJSON())`, so the formatter determines the response body shape.
-
-```typescript
-import { KitHttpErrorConfig } from "http-error-kit";
-
-// Configure once at server startup
-KitHttpErrorConfig.configureFormatter((statusCode, message, details, ...args) => ({
-    type: `https://httpstatuses.com/${statusCode}`,
-    title: message,
-    status: statusCode,
-    detail: typeof details === "string" ? details : undefined,
-    invalidParams: typeof details === "object" ? details : undefined,
-}));
-
-// Reset to defaults
-KitHttpErrorConfig.resetFormatter();
-```
-
-**Instance-specific formatter** (overrides global):
-
-```typescript
-const error = new KitHttpError(BAD_REQUEST, "Payment failed", { code: "CARD_DECLINED" });
-error.setFormatter((statusCode, message, details) => ({
-    error_code: details?.code,
-    error_description: message,
-}));
-throw error; // .setFormatter() returns this, so chaining works too
-```
-
-### Types Reference
-
-```typescript
-// Formatter function signature
-type IFormatter = (statusCode: number, message: string, details: unknown, ...args: unknown[]) => unknown;
-
-// Raw constructor inputs
-interface IRawInput {
-    statusCode: number;
-    message: string;
-    details: unknown;
-    args: unknown[];
-}
-```
-
----
-
-## 3. HTTP Status Codes: `http-response-status-code`
-
-### Why Use It
-
-- **Readability**: `NOT_FOUND` is self-documenting; `404` requires memorization
-- **IDE discoverability**: Autocomplete surfaces all valid HTTP codes
-- **Tree-shakeable**: Only imported codes are included in the bundle (`sideEffects: false`)
-- **Zero dependencies**: Standalone, lightweight package
-- **Utilities**: Helper functions for classification, description, and Fetch Response creation
-
-### Installation
-
-```bash
-npm install http-response-status-code
-```
-
-### Import Patterns
-
-```typescript
-// ESM — named imports (tree-shaking friendly)
-import { OK, NOT_FOUND, INTERNAL_SERVER_ERROR } from "http-response-status-code";
-
-// CJS
-const { OK, NOT_FOUND } = require("http-response-status-code");
-
-// Enum access (alternative)
-import { CODES } from "http-response-status-code";
-CODES.HTTP_CODE_404; // 404
-```
-
-### Naming Convention
-
-Named constants use **`SCREAMING_SNAKE_CASE`** matching the HTTP status name: `NOT_FOUND`, `BAD_REQUEST`, `OK`, `INTERNAL_SERVER_ERROR`, etc.
-
-The `CODES` enum uses the pattern **`HTTP_CODE_{number}`**: `CODES.HTTP_CODE_200`, `CODES.HTTP_CODE_404`, etc.
-
-### Complete Status Code Reference
-
-#### 1xx Informational
-
-| Constant | Code |
-| :--- | :--- |
-| `CONTINUE` | 100 |
-| `SWITCHING_PROTOCOLS` | 101 |
-| `PROCESSING` | 102 |
-| `EARLY_HINTS` | 103 |
-| `TOO_LONG` | 122 |
-
-#### 2xx Success
-
-| Constant | Code |
-| :--- | :--- |
-| `OK` | 200 |
-| `CREATED` | 201 |
-| `ACCEPTED` | 202 |
-| `NON_AUTHORITATIVE_INFORMATION` | 203 |
-| `NO_CONTENT` | 204 |
-| `RESET_CONTENT` | 205 |
-| `PARTIAL_CONTENT` | 206 |
-| `MULTI_STATUS` | 207 |
-| `ALREADY_REPORTED` | 208 |
-| `IM_USED` | 226 |
-
-#### 3xx Redirection
-
-| Constant | Code |
-| :--- | :--- |
-| `MULTIPLE_CHOICES` | 300 |
-| `MOVED_PERMANENTLY` | 301 |
-| `MOVED_TEMPORARILY` | 302 |
-| `SEE_OTHER` | 303 |
-| `NOT_MODIFIED` | 304 |
-| `USE_PROXY` | 305 |
-| `SWITCH_PROXY` | 306 |
-| `TEMPORARY_REDIRECT` | 307 |
-| `PERMANENT_REDIRECT` | 308 |
-
-#### 4xx Client Error
-
-| Constant | Code |
-| :--- | :--- |
-| `BAD_REQUEST` | 400 |
-| `UNAUTHORIZED` | 401 |
-| `PAYMENT_REQUIRED` | 402 |
-| `FORBIDDEN` | 403 |
-| `NOT_FOUND` | 404 |
-| `METHOD_NOT_ALLOWED` | 405 |
-| `NOT_ACCEPTABLE` | 406 |
-| `PROXY_AUTHENTICATION_REQUIRED` | 407 |
-| `REQUEST_TIMEOUT` | 408 |
-| `CONFLICT` | 409 |
-| `GONE` | 410 |
-| `LENGTH_REQUIRED` | 411 |
-| `PRECONDITION_FAILED` | 412 |
-| `REQUEST_TOO_LONG` | 413 |
-| `REQUEST_URI_TOO_LONG` | 414 |
-| `UNSUPPORTED_MEDIA_TYPE` | 415 |
-| `REQUESTED_RANGE_NOT_SATISFIABLE` | 416 |
-| `EXPECTATION_FAILED` | 417 |
-| `IM_A_TEAPOT` | 418 |
-| `INSUFFICIENT_SPACE_ON_RESOURCE` | 419 |
-| `METHOD_FAILURE` | 420 |
-| `MISDIRECTED_REQUEST` | 421 |
-| `UNPROCESSABLE_ENTITY` | 422 |
-| `LOCKED` | 423 |
-| `FAILED_DEPENDENCY` | 424 |
-| `TOO_EARLY` | 425 |
-| `UPGRADE_REQUIRED` | 426 |
-| `PRECONDITION_REQUIRED` | 428 |
-| `TOO_MANY_REQUESTS` | 429 |
-| `REQUEST_HEADER_FIELDS_TOO_LARGE` | 431 |
-| `UNAVAILABLE_FOR_LEGAL_REASONS` | 451 |
-
-#### 5xx Server Error
-
-| Constant | Code |
-| :--- | :--- |
-| `INTERNAL_SERVER_ERROR` | 500 |
-| `NOT_IMPLEMENTED` | 501 |
-| `BAD_GATEWAY` | 502 |
-| `SERVICE_UNAVAILABLE` | 503 |
-| `GATEWAY_TIMEOUT` | 504 |
-| `HTTP_VERSION_NOT_SUPPORTED` | 505 |
-| `VARIANT_ALSO_NEGOTIATES` | 506 |
-| `INSUFFICIENT_STORAGE` | 507 |
-| `LOOP_DETECTED` | 508 |
-| `NOT_EXTENDED` | 510 |
-| `NETWORK_AUTHENTICATION_REQUIRED` | 511 |
-
-### Utility Functions
-
-| Function | Signature | Description |
-| :--- | :--- | :--- |
-| `getStatusCode(name)` | `(name: string) => number` | Get code from name: `getStatusCode("NOT_FOUND")` → `404` |
-| `getStatusName(code)` | `(code: number) => string` | Get name from code: `getStatusName(404)` → `"NOT_FOUND"` |
-| `getStatusDescription(code)` | `(code: number) => string` | Human-readable: `getStatusDescription(500)` → `"Internal Server Error"` |
-| `toResponseInit(code, init?)` | `<T>(code: number \| string, init?: T) => IResponseInit & T` | Fetch API helper: `new Response(body, toResponseInit(OK))` |
-| `isInformational(code)` | `(code: number) => boolean` | `true` if 1xx (throws for invalid codes) |
-| `isSuccess(code)` | `(code: number) => boolean` | `true` if 2xx (throws for invalid codes) |
-| `isRedirectional(code)` | `(code: number) => boolean` | `true` if 3xx (throws for invalid codes) |
-| `isClientError(code)` | `(code: number) => boolean` | `true` if 4xx (throws for invalid codes) |
-| `isServerError(code)` | `(code: number) => boolean` | `true` if 5xx (throws for invalid codes) |
-| `isValidStatusCode(code)` | `(code: number) => boolean` | Safe check — returns `false` instead of throwing for invalid codes |
-| `getInformationalCodes()` | `() => number[]` | All 1xx codes |
-| `getSuccessCodes()` | `() => number[]` | All 2xx codes |
-| `getRedirectionalCodes()` | `() => number[]` | All 3xx codes |
-| `getClientErrorCodes()` | `() => number[]` | All 4xx codes |
-| `getServerErrorCodes()` | `() => number[]` | All 5xx codes |
-
-> **Warning:** All `is*` validators (except `isValidStatusCode`) **throw an Error** for unrecognized status codes. Use `isValidStatusCode(code)` first if you need a safe check.
-
-### Integration with http-error-kit
-
-**Always prefer named constants over magic numbers** when constructing errors:
-
-```typescript
-import { KitHttpError } from "http-error-kit";
-import { NOT_FOUND, BAD_REQUEST } from "http-response-status-code";
-
-// ❌ AVOID: Magic numbers
-throw new KitHttpError(404, "User not found");
-
-// ✅ PREFERRED: Named constants
-throw new KitHttpError(NOT_FOUND, "User not found");
-```
-
-#### With Named Error Classes
-
-```typescript
-// Named error classes already have the status code baked in,
-// so http-response-status-code is used for other purposes:
-import { NotFoundError } from "http-error-kit";
-import { CREATED, NO_CONTENT } from "http-response-status-code";
-
-throw new NotFoundError("User not found"); // 404 is automatic
-
-// For success responses:
-res.status(CREATED).json({ user });
-res.status(NO_CONTENT).send();
-```
-
-#### With Validation Transformers
-
-```typescript
+import { z } from "zod";
 import { KitZodTransformer } from "@wthek/zod-transformer";
-import { UNPROCESSABLE_ENTITY } from "http-response-status-code";
 
-try {
-    schema.parse(data);
-} catch (error) {
-    KitZodTransformer(error, { statusCode: UNPROCESSABLE_ENTITY });
-}
-```
-
-#### With Fetch API / Web Standards
-
-```typescript
-import { toResponseInit, OK, NOT_FOUND } from "http-response-status-code";
-
-// Hono, Next.js App Router, Cloudflare Workers, Deno, Bun
-return Response.json({ data }, toResponseInit(OK));
-return Response.json({ error: "Not found" }, toResponseInit(NOT_FOUND));
-
-// With extra init options
-return new Response(body, toResponseInit(OK, {
-    headers: { "Content-Type": "application/json" },
-}));
-```
-
----
-
-## 4. Mandatory Architectural Guardrails
-
-When writing or refactoring error handling code with `@wthek`, you **must** enforce these rules:
-
-### A. Framework Error Registration Patterns
-
-Each framework registers the error handler differently. **Get this right first.**
-
-| Framework | How to Register | Pattern |
-| :--- | :--- | :--- |
-| **Express** | `app.use(KitExpressMiddleware())` | Terminal error middleware (last `app.use`) |
-| **Fastify** | `KitFastifyMiddleware(app, opts)` or `app.setErrorHandler(KitFastifyErrorHandler(opts))` | Error handler hook |
-| **Hono** | `KitHonoMiddleware(app, opts)` or `app.onError(KitHonoErrorHandler(opts))` | `app.onError()` handler |
-| **Koa** | `KitKoaMiddleware(app, opts)` or `app.use(KitKoaMiddleware(opts))` | Onion middleware (register at **top** of stack) |
-| **NestJS** | `app.useGlobalFilters(new KitExceptionFilter(opts))` | Exception filter |
-| **Restify** | `server.on("restifyError", KitRestifyMiddleware(opts))` | Error event listener |
-| **Next.js (Route Handler)** | `export const GET = KitNextRouteHandler(handler, opts)` | HOF wrapper per `route.ts` export |
-| **Next.js (Server Action)** | `export const myAction = KitNextServerAction(fn, opts)` | HOF wrapper returning `{ ok, data } \| { ok, statusCode, error }` |
-| **Cloudflare Workers** | `export default { fetch: KitWorkersMiddleware(handler, opts) }` | Fetch handler wrapper (or `KitWorkersErrorHandler` in router catch) |
-| **Elysia.js (Bun)** | `KitElysiaMiddleware(app, opts)` or `app.onError(KitElysiaErrorHandler(opts))` | Global `.onError()` hook (register **before** routes) |
-| **Oak (Deno / Node.js)** | `app.use(KitOakMiddleware(opts))` | Onion middleware (register **before** `router.routes()`) |
-| **GraphQL (Apollo / Yoga)** | `formatError: (formatted, err) => formatGraphQLError(formatted, err, opts)` | Server `formatError` hook |
-| **tRPC** | `toTRPCErrorShape(err)` / `fromTRPCError(trpcErr)` | Procedure catch / `errorFormatter` / client boundary |
-| **ConnectRPC / gRPC** | `interceptors: [KitConnectInterceptor(opts)]` | Server interceptor array |
-
-### B. Middleware Execution Pipeline Ordering
-
-- **Express** — Error middleware must be the **last** `app.use()`. Interceptors go after routes but before the error middleware.
-- **Koa / Oak (Deno)** — Error middleware must be at the **top** of the middleware stack (`app.use(KitOakMiddleware(...))` **before** `app.use(router.routes())`) because onion architectures wrap downstream handlers in `try/catch`.
-- **Elysia.js (Bun)** — Register `KitElysiaMiddleware(app, ...)` **before** defining `.get()` / `.post()` routes so Elysia binds the `onError` lifecycle hook to all routes.
-- **Next.js App Router** — Next.js has no global Express-style error middleware. Wrap each Route Handler export (`GET`, `POST`, etc.) with `KitNextRouteHandler`, and wrap `"use server"` Server Actions with `KitNextServerAction` so Next.js does not strip `KitHttpError` status codes and details in production RSC serialization.
-
-```typescript
-// ❌ WRONG (Express): Interceptor placed before routes
-app.use(KitZodExpressInterceptor());
-app.post("/users", userHandler);
-
-// ✅ CORRECT (Express): Routes → Interceptors → Final Error Middleware
-app.post("/users", userHandler);
-app.use(KitZodExpressInterceptor());
-app.use(KitExpressMiddleware());
-
-// ✅ CORRECT (Koa): Error middleware at the TOP
-app.use(KitKoaMiddleware({ handleUnknownErrors: true }));
-app.use(router.routes());
-```
-
-### C. Streaming & Headers Sent Protection
-
-- In Express / Restify: `if (res.headersSent) { next(error); return; }`
-- In Fastify: `if (reply.sent) { return; }`
-- In Koa: `if (ctx.headerSent) { return; }`
-
-> **Note:** The `@wthek/express-middleware` and `@wthek/koa-middleware` have **built-in headers-sent checks**. This guardrail applies to **custom error handlers** you write manually.
-
-### D. Type Safety Standards
-
-- Never annotate caught errors as `error: any`. Always use `error: unknown`.
-- Use nullish coalescing `??` instead of logical OR `||` when reading status codes (e.g., `statusCode ?? 400`).
-- **Use `http-response-status-code` constants** instead of magic numbers for all status codes.
-
-### E. Redundant Try/Catch Elimination
-
-- Do not wrap code in `try { ... } catch (err) { throw err; }`. Only catch if handling, transforming, or logging.
-
-### F. How Middlewares Serialize Errors
-
-All `@wthek` middleware packages serialize errors through `error.toJSON()` (via `res.send(error)` in Express, or `c.json(error.toJSON())` in Hono). This means:
-
-1. The **response body shape** is controlled by the formatter configured via `KitHttpErrorConfig.configureFormatter()` or `error.setFormatter()` — NOT by middleware options.
-2. Middleware options control **logging** and **unknown error handling** only.
-3. Without a formatter, the default output is: `{ statusCode, message, details }`.
-
----
-
-## 5. Middleware Options Reference
-
-All `@wthek` middleware packages have consistent options:
-
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `log` | `boolean \| ((error: unknown, req/c/ctx) => void)` | `false` | When `true`, logs via `console.error` (Fastify uses `request.log.error`). When a function, invokes custom logging. |
-| `handleUnknownErrors` | `boolean` | `false` | If `true`, non-Kit errors return a structured `{ statusCode: 500, message: "Internal Server Error" }` JSON response instead of framework defaults. |
-
-#### Koa-Specific Extra Option
-
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `emitAppError` | `boolean` | `false` | When `true`, calls `ctx.app.emit("error", error, ctx)` to notify centralized app listeners (e.g., Sentry, Datadog). |
-
-### Fastify, Hono & Koa: Two Setup Approaches
-
-Both Fastify, Hono, and Koa middleware packages export two setup approaches:
-
-| Function | Description |
-| :--- | :--- |
-| `KitFastifyMiddleware(app, opts)` / `KitHonoMiddleware(app, opts)` / `KitKoaMiddleware(app, opts)` | Convenience wrapper — registers the handler globally on the app instance |
-| `KitFastifyErrorHandler(opts)` / `KitHonoErrorHandler(opts)` / `app.use(KitKoaMiddleware(opts))` | Returns a handler/middleware for manual registration (scoped plugins, sub-routers) |
-
-### Transformer Options
-
-Available on: `IKitZodTransformerOptions`, `IKitZodExpressInterceptorOptions` (same type), `IKitValibotTransformerOptions`, `IKitTypeBoxTransformerOptions`
-
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `message` | `string` | `"Zod Validation Failed"` / `"Valibot Validation Failed"` / `"TypeBox Validation Failed"` | Custom error message for the validation failure. |
-| `statusCode` | `number` | `400` (`BAD_REQUEST`) | Custom HTTP status code. Use `UNPROCESSABLE_ENTITY` from `http-response-status-code` for semantic correctness. |
-
----
-
-## 6. Validation Library Integration
-
-### Zod
-
-Two packages are available:
-
-| Package | Type | Use Case |
-| :--- | :--- | :--- |
-| `@wthek/zod-express-interceptor` | Express error middleware | Automatic — sits in the Express error pipeline, converts `ZodError` via `next()` |
-| `@wthek/zod-transformer` | Pure functions | Manual — call in catch blocks for Fastify, Hono, NestJS, Restify, or any framework |
-
-#### `@wthek/zod-transformer` exports two functions:
-
-| Function | Returns | Behavior |
-| :--- | :--- | :--- |
-| `fromZodError(error, opts?)` | `KitHttpError \| null` | **Non-throwing.** Returns `KitHttpError` if input is `ZodError`, else `null`. |
-| `KitZodTransformer(error, opts?)` | `never` | **Always throws.** Throws `KitHttpError` if `ZodError`, otherwise re-throws the original error unchanged. |
-
-#### Error Payload Structure (Zod)
-
-Zod issues are preserved in `error.details.issues`:
-
-```json
-{
-    "statusCode": 400,
-    "message": "Zod Validation Failed",
-    "details": {
-        "issues": [
-            { "code": "too_small", "minimum": 18, "type": "number", "message": "...", "path": ["age"] }
-        ]
-    }
-}
-```
-
-### Valibot
-
-| Package | Type | Use Case |
-| :--- | :--- | :--- |
-| `@wthek/valibot-transformer` | Pure functions | Manual — call in catch blocks for any framework |
-
-**Peer dependencies:** `valibot >= 1.0.0`, `http-error-kit >= 1.2.0`
-
-#### `@wthek/valibot-transformer` exports two functions:
-
-| Function | Returns | Behavior |
-| :--- | :--- | :--- |
-| `fromValiError(error, opts?)` | `KitHttpError \| null` | **Non-throwing.** Returns `KitHttpError` if input is `ValiError`, else `null`. |
-| `KitValibotTransformer(error, opts?)` | `never` | **Always throws.** Throws `KitHttpError` if `ValiError`, otherwise re-throws unchanged. |
-
-```typescript
-import { KitValibotTransformer } from "@wthek/valibot-transformer";
-import * as v from "valibot";
-import { UNPROCESSABLE_ENTITY } from "http-response-status-code";
-
-const schema = v.object({
-    name: v.string(),
-    age: v.pipe(v.number(), v.minValue(18)),
+const CreateUser = z.object({
+  name: z.string().min(1),
+  age: z.number().int().min(18),
 });
 
-try {
-    v.parse(schema, data);
-} catch (err) {
-    KitValibotTransformer(err, {
-        message: "Validation Failed",
-        statusCode: UNPROCESSABLE_ENTITY,
-    });
+// Invalid input becomes a 400 with the issues, sent by the error handler
+export function parseCreateUser(data: unknown) {
+  try {
+    return CreateUser.parse(data);
+  } catch (err) {
+    KitZodTransformer(err);
+  }
 }
 ```
 
-#### Error Payload Structure (Valibot)
+## 7. Status codes
 
-Valibot issues are preserved in `error.details.issues`:
+Import constants by name: `import { CREATED, NOT_FOUND } from "http-response-status-code"`. 2.x uses the RFC 9110 names (`CONTENT_TOO_LARGE`, `URI_TOO_LONG`, `RANGE_NOT_SATISFIABLE`, `UNPROCESSABLE_CONTENT`, `FOUND`); the 1.x names still work but are deprecated.
 
-```json
-{
-    "statusCode": 400,
-    "message": "Valibot Validation Failed",
-    "details": {
-        "issues": [
-            { "kind": "validation", "type": "min_value", "message": "...", "path": [...] }
-        ]
-    }
-}
-```
+Lookups don't throw in 2.x: `getStatusName(999)` and `getStatusDescription(999)` return `undefined`, and `isClientError(999)` returns `false`. Full table and helpers: [status-codes.md](./references/status-codes.md).
 
-### TypeBox
+## 8. Verification checklist
 
-| Package | Type | Use Case |
-| :--- | :--- | :--- |
-| `@wthek/typebox-transformer` | Pure functions | Manual — call in catch blocks for any framework |
+1. The error handler and the not-found handler are registered where section 3C says, with `handleUnknownErrors: true`.
+2. A request to a missing resource returns the kit's 404 body, with `application/json` (or `application/problem+json` with Problem Details).
+3. Invalid input returns 400 with `details.issues` (or `invalidParams`).
+4. A request to an unknown route returns the same 404 format, not HTML.
+5. A route that throws `new Error("secret")` returns 500 "Internal Server Error", and "secret" appears only in the logs.
+6. Headers set on errors (`WWW-Authenticate`, `Retry-After`) arrive at the client.
+7. No hand-written `res.status(4xx/5xx)` responses, magic numbers, `catch (err: any)`, empty catches or catch-and-rethrow remain.
+8. Installed `@wthek/*`, `http-error-kit` and `http-response-status-code` are all 2.x.
 
-**Peer dependencies:** `@sinclair/typebox >= 0.32.0`, `http-error-kit >= 1.2.0`
+With the `@wthek/mcp` server connected, its `audit_error_handling` tool checks a file for these problems, and `get_framework_recipe` returns a tested setup ([mcp.md](./references/mcp.md)).
 
-#### `@wthek/typebox-transformer` exports two functions:
+## 9. References
 
-| Function | Returns | Behavior |
-| :--- | :--- | :--- |
-| `fromTypeBoxError(error, opts?)` | `KitHttpError \| null` | **Non-throwing.** Returns `KitHttpError` if input is a TypeBox error, else `null`. |
-| `KitTypeBoxTransformer(error, opts?)` | `never` | **Always throws.** Throws `KitHttpError` if TypeBox error, otherwise re-throws unchanged. |
-
-#### Supported TypeBox Error Input Formats
-
-Unlike Zod/Valibot which have a single error type, TypeBox has multiple error representations. The transformer handles **all** of them:
-
-- `TypeBoxError` instances (including `AssertError` from `Value.Assert()`)
-- `ValueError[]` arrays (e.g., `[...Value.Errors(schema, data)]`)
-- `ValueErrorIterator` iterators directly (e.g., `Value.Errors(schema, data)`)
-- Single `ValueError` objects
-- Objects with an `.errors` property containing `ValueError[]`
-
-```typescript
-import { Type } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
-import { KitTypeBoxTransformer } from "@wthek/typebox-transformer";
-import { UNPROCESSABLE_ENTITY } from "http-response-status-code";
-
-const UserSchema = Type.Object({
-    name: Type.String(),
-    age: Type.Number({ minimum: 18 }),
-});
-
-// Pattern 1: With Value.Assert (throws TypeBoxError)
-try {
-    Value.Assert(UserSchema, data);
-} catch (err) {
-    KitTypeBoxTransformer(err, { statusCode: UNPROCESSABLE_ENTITY });
-}
-
-// Pattern 2: With Value.Errors (returns iterator)
-import { fromTypeBoxError } from "@wthek/typebox-transformer";
-const errors = [...Value.Errors(UserSchema, data)];
-const kitError = fromTypeBoxError(errors);
-if (kitError) throw kitError;
-```
-
-#### Error Payload Structure (TypeBox)
-
-TypeBox issues are preserved in `error.details.issues`:
-
-```json
-{
-    "statusCode": 400,
-    "message": "TypeBox Validation Failed",
-    "details": {
-        "issues": [
-            { "type": 38, "path": "/age", "value": 14, "message": "Expected number to be greater or equal to 18" }
-        ]
-    }
-}
-```
-
----
-
-## 7. Progressive Guides & Recipes
-
-Read the dedicated reference guide for your specific framework:
-
-- [Express.js Implementation Guide](./references/express.md)
-- [Fastify Implementation Guide](./references/fastify.md)
-- [Hono Implementation Guide](./references/hono.md)
-- [Koa Implementation Guide](./references/koa.md)
-- [NestJS Implementation Guide](./references/nestjs.md)
-- [Restify Implementation Guide](./references/restify.md)
-- [Next.js, Workers, Elysia & Oak Implementation Guide](./references/edge-runtimes.md)
-- [GraphQL, tRPC & ConnectRPC Integration Guide](./references/protocols.md)
-- [Zod Validation Integration Guide](./references/zod.md)
-- [Valibot Validation Integration Guide](./references/valibot.md)
-- [TypeBox Validation Integration Guide](./references/typebox.md)
-- [Custom Formatters, RFC-7807 & RFC-9457 Guide](./references/formatters.md)
-- [http-response-status-code Usage Guide](./references/status-codes.md)
-- [MCP & AI Agent Integration Guide](./references/mcp.md)
-
----
-
-## 8. Default JSON Response Format
-
-Without a custom formatter, all `@wthek` middlewares produce this structure (via `error.toJSON()`):
-
-```json
-{
-    "statusCode": 400,
-    "message": "Error description",
-    "details": null
-}
-```
-
-For unknown errors (when `handleUnknownErrors: true`):
-
-```json
-{
-    "statusCode": 500,
-    "message": "Internal Server Error"
-}
-```
-
-With a formatter configured via `KitHttpErrorConfig.configureFormatter()`, the output shape is entirely controlled by your formatter function.
-
----
-
-## 9. Verification Checklist
-
-Before finalizing any error-handling task:
-
-1. ✅ Verify error handler is registered correctly for the framework (see Section 4A).
-2. ✅ Verify interceptors are registered **after** route definitions (Express only).
-3. ✅ Test a synthetic 400 error (e.g., invalid Zod/Valibot schema payload) to confirm structured JSON output.
-4. ✅ Test a synthetic 500 unhandled runtime error to confirm fallback behavior.
-5. ✅ Ensure `http-response-status-code` constants are used instead of magic numbers.
-6. ✅ Ensure `error: unknown` typing (never `error: any`).
-7. ✅ Ensure nullish coalescing `??` for status code fallbacks (not `||`).
-8. ✅ Verify no redundant `try/catch` blocks that only re-throw.
-9. ✅ Confirm formatter configuration (if any) is set once at startup via `KitHttpErrorConfig.configureFormatter()`.
-10. ✅ Ensure 100% test coverage if writing tests for custom adapters.
+- Frameworks: [Express](./references/express.md), [Fastify](./references/fastify.md), [Hono](./references/hono.md), [Koa](./references/koa.md), [NestJS](./references/nestjs.md), [Restify](./references/restify.md), [Next.js, Workers, Elysia and Oak](./references/edge-runtimes.md)
+- Protocols: [GraphQL, tRPC and Connect RPC](./references/protocols.md), [MCP](./references/mcp.md)
+- Validation: [Zod](./references/zod.md), [Valibot](./references/valibot.md), [TypeBox](./references/typebox.md)
+- Formats and codes: [Formatters and Problem Details](./references/formatters.md), [Status codes](./references/status-codes.md)
+- [Upgrading from 1.x](./references/upgrading.md)

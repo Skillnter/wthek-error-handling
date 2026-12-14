@@ -1,186 +1,158 @@
-import * as fs from "fs";
-
-jest.mock("fs", () => {
-  const actual = jest.requireActual("fs");
-  return {
-    ...actual,
-    appendFileSync: jest.fn(),
-  };
-});
-
-import { parseArgs, printHelp, runCli, outputToTerminal } from "../src/bin";
 import * as installer from "../src/installer";
+import {
+  parseArgs,
+  printHelp,
+  printSuccess,
+  runCli,
+  writeOut,
+} from "../src/bin";
 
-describe("bin / CLI helpers", () => {
+describe("bin", () => {
+  let out: jest.SpyInstance;
+  let err: jest.SpyInstance;
+
+  const stdout = () => out.mock.calls.map((c) => String(c[0])).join("");
+  const stderr = () => err.mock.calls.map((c) => String(c[0])).join("");
+
+  beforeEach(() => {
+    out = jest.spyOn(process.stdout, "write").mockImplementation(() => true);
+    err = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    process.exitCode = undefined;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    process.exitCode = undefined;
+  });
+
   describe("parseArgs", () => {
-    it("should parse default flags", () => {
-      const opts = parseArgs([]);
-      expect(opts.global).toBe(false);
-      expect(opts.github).toBe(false);
-      expect(opts.dest).toBeUndefined();
+    it("returns no target by default", () => {
+      expect(parseArgs([])).toEqual({});
+      expect(parseArgs(["install"])).toEqual({});
+      expect(parseArgs(["--workspace"])).toEqual({});
+      expect(parseArgs(["-w"])).toEqual({});
     });
 
-    it("should parse --global and -g", () => {
-      expect(parseArgs(["--global"]).global).toBe(true);
-      expect(parseArgs(["-g"]).global).toBe(true);
+    it("parses each target flag", () => {
+      expect(parseArgs(["--global"])).toEqual({ global: true });
+      expect(parseArgs(["-g"])).toEqual({ global: true });
+      expect(parseArgs(["--agents"])).toEqual({ agents: true });
+      expect(parseArgs(["--github"])).toEqual({ github: true });
+      expect(parseArgs(["install", "--antigravity"])).toEqual({
+        antigravity: true,
+      });
+      expect(parseArgs(["--dest", "./skills/x"])).toEqual({
+        dest: "./skills/x",
+      });
     });
 
-    it("should parse --github", () => {
-      expect(parseArgs(["--github"]).github).toBe(true);
-    });
-
-    it("should parse --dest flag with path argument", () => {
-      const opts = parseArgs(["--dest", "./my-folder"]);
-      expect(opts.dest).toBe("./my-folder");
-    });
-
-    it("should throw error if --dest contains directory traversal sequence", () => {
-      expect(() => parseArgs(["--dest", "../secret"])).toThrow(
-        "Invalid destination path: directory traversal is not allowed"
+    it("rejects a second target", () => {
+      expect(() => parseArgs(["--global", "--github"])).toThrow(
+        "Choose one target, not --global and --github",
+      );
+      expect(() => parseArgs(["--dest", "a", "-g"])).toThrow(
+        "Choose one target",
       );
     });
 
-    it("should throw error if --dest contains null byte", () => {
-      expect(() => parseArgs(["--dest", "bad\0path"])).toThrow(
-        "Invalid destination path: directory traversal is not allowed"
+    it("accepts the same flag twice", () => {
+      expect(parseArgs(["-g", "-g"])).toEqual({ global: true });
+    });
+
+    it("rejects unknown options, including inherited property names", () => {
+      expect(() => parseArgs(["--glob"])).toThrow("Unknown option: --glob");
+      expect(() => parseArgs(["toString"])).toThrow("Unknown option");
+      expect(() => parseArgs(["--github", "install"])).toThrow(
+        "Unknown option: install",
+      );
+    });
+
+    it("rejects --dest without a path or with traversal", () => {
+      expect(() => parseArgs(["--dest"])).toThrow("--dest needs a directory");
+      expect(() => parseArgs(["--dest", "--global"])).toThrow(
+        "--dest needs a directory",
+      );
+      expect(() => parseArgs(["--dest", "../x"])).toThrow(
+        "directory traversal is not allowed",
       );
     });
   });
 
-  describe("printHelp", () => {
-    it("should print help text to console without error", () => {
-      Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
-      const spy = jest.spyOn(console, "log").mockImplementation(() => {});
-      printHelp();
-      expect(spy).toHaveBeenCalled();
-      spy.mockRestore();
-    });
+  it("writes plain lines to stdout", () => {
+    writeOut("hello");
+    expect(stdout()).toBe("hello\n");
   });
 
-  describe("outputToTerminal", () => {
-    const originalIsTTY = process.stdout.isTTY;
-    const originalPlatform = process.platform;
+  it("prints help listing every option", () => {
+    printHelp();
+    for (const flag of [
+      "--workspace",
+      "--global",
+      "--agents",
+      "--github",
+      "--antigravity",
+      "--dest",
+      ".claude/skills/wthek-error-handling",
+    ]) {
+      expect(stdout()).toContain(flag);
+    }
+  });
 
-    afterEach(() => {
-      Object.defineProperty(process.stdout, "isTTY", {
-        value: originalIsTTY,
-        configurable: true,
-      });
-      Object.defineProperty(process, "platform", {
-        value: originalPlatform,
-        configurable: true,
-      });
-      jest.restoreAllMocks();
-    });
-
-    it("should write to console.log when stdout is an interactive TTY", () => {
-      Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
-      const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
-      outputToTerminal("terminal hello");
-      expect(logSpy).toHaveBeenCalledWith("terminal hello");
-    });
-
-    it("should write to /dev/tty when stdout is not TTY on non-win32 platforms", () => {
-      Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
-      Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
-      (fs.appendFileSync as jest.Mock).mockReset();
-
-      outputToTerminal("tty message");
-      expect(fs.appendFileSync).toHaveBeenCalledWith("/dev/tty", "tty message\n");
-    });
-
-    it("should write to CON device when on win32 platform and not TTY", () => {
-      Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
-      Object.defineProperty(process, "platform", { value: "win32", configurable: true });
-      (fs.appendFileSync as jest.Mock).mockReset();
-
-      outputToTerminal("win32 message");
-      expect(fs.appendFileSync).toHaveBeenCalledWith("\\\\.\\CON", "win32 message\n");
-    });
-
-    it("should fallback to console.log if writing to tty device throws", () => {
-      Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
-      (fs.appendFileSync as jest.Mock).mockImplementationOnce(() => {
-        throw new Error("ENXIO: no such device or address");
-      });
-      const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
-
-      outputToTerminal("fallback message");
-      expect(logSpy).toHaveBeenCalledWith("fallback message");
-    });
+  it("prints the install path on success", () => {
+    printSuccess("/x/y");
+    expect(stdout()).toContain(
+      "Installed the wthek-error-handling skill in /x/y",
+    );
   });
 
   describe("runCli", () => {
-    const originalArgv = process.argv;
-    const originalIsTTY = process.stdout.isTTY;
-
-    beforeEach(() => {
-      Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+    it("prints help for --help and -h without installing", () => {
+      const install = jest.spyOn(installer, "installSkill");
+      runCli(["--help"]);
+      runCli(["-h"]);
+      expect(install).not.toHaveBeenCalled();
+      expect(stdout()).toContain("Usage:");
     });
 
-    afterEach(() => {
-      process.argv = originalArgv;
-      Object.defineProperty(process.stdout, "isTTY", {
-        value: originalIsTTY,
-        configurable: true,
-      });
-      jest.restoreAllMocks();
-    });
-
-    it("should display help when --help flag is passed", () => {
-      const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
-      process.argv = ["node", "bin.js", "--help"];
-      runCli();
-      expect(logSpy).toHaveBeenCalled();
-    });
-
-    it("should call installSkill and log success on normal execution", () => {
-      const installSpy = jest
+    it("installs with the parsed options", () => {
+      const install = jest
         .spyOn(installer, "installSkill")
-        .mockReturnValue("/mock/target");
-      const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
-      process.argv = ["node", "bin.js"];
-      runCli();
-      expect(installSpy).toHaveBeenCalled();
-      expect(logSpy).toHaveBeenCalledWith(
-        expect.stringContaining("WTHek Error Handling Skill Installed Successfully")
+        .mockReturnValue("/home/me/.claude/skills/wthek-error-handling");
+      runCli(["--global"]);
+      expect(install).toHaveBeenCalledWith({ global: true });
+      expect(stdout()).toContain(
+        "/home/me/.claude/skills/wthek-error-handling",
       );
+      expect(process.exitCode).toBeUndefined();
     });
 
-    it("should log error and exit when installSkill throws an error", () => {
-      jest.spyOn(installer, "installSkill").mockImplementation(() => {
-        throw new Error("Disk full");
-      });
-      const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
-      const exitSpy = jest
-        .spyOn(process, "exit")
-        .mockImplementation((() => {}) as (code?: string | number | null | undefined) => never);
-
-      process.argv = ["node", "bin.js"];
+    it("reads process.argv when no arguments are given", () => {
+      const argv = process.argv;
+      process.argv = ["node", "bin", "--agents"];
+      const install = jest
+        .spyOn(installer, "installSkill")
+        .mockReturnValue("/p");
       runCli();
-
-      expect(errorSpy).toHaveBeenCalledWith("❌ Installation failed:", "Disk full");
-      expect(exitSpy).toHaveBeenCalledWith(1);
+      process.argv = argv;
+      expect(install).toHaveBeenCalledWith({ agents: true });
     });
 
-    it("should log non-Error message when installSkill throws a primitive string", () => {
-      jest.spyOn(installer, "installSkill").mockImplementation(() => {
-        throw "Disk full string failure";
-      });
-      const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
-      const exitSpy = jest
-        .spyOn(process, "exit")
-        .mockImplementation((() => {}) as (code?: string | number | null | undefined) => never);
-
-      process.argv = ["node", "bin.js"];
-      runCli();
-
-      expect(errorSpy).toHaveBeenCalledWith(
-        "❌ Installation failed:",
-        "Disk full string failure"
+    it("reports bad arguments on stderr with exit code 1", () => {
+      runCli(["--nope"]);
+      expect(stderr()).toBe(
+        "Installation failed: Unknown option: --nope (see --help)\n",
       );
-      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(stdout()).toBe("");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("reports install errors, including non-Error values", () => {
+      jest.spyOn(installer, "installSkill").mockImplementation(() => {
+        throw "disk full";
+      });
+      runCli([]);
+      expect(stderr()).toBe("Installation failed: disk full\n");
+      expect(process.exitCode).toBe(1);
     });
   });
 });
-
