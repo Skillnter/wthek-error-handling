@@ -159,17 +159,24 @@ Point the agent at the installed skill from its rules file (`.cursorrules`, `.gi
 
 The original author of the project is [Himanshu Bansal][skillnter]
 
-## Donations
+## Sponsorship & Support
 
-**This is all voluntary work**, so if you want to support my efforts you can:
+`@wthek/error-handling` is free and open source. If it saves you time, here is how you can support its development.
 
-- [Buy Me A Coffee](https://www.buymeacoffee.com/skillnter)
-- [PayPal](https://www.paypal.com/paypalme/skillnte)
+### For companies
+
+- **Sponsor the project:** [GitHub Sponsors](https://github.com/sponsors/Skillnter). Company sponsors get their logo in this README.
+- **Enterprise support:** available as part of the [Tidelift Subscription](https://tidelift.com/funding/github/npm/@wthek/error-handling). Tidelift gives you commercial support and maintenance for the open-source dependencies you use, and pays the maintainers of the exact packages you depend on.
+
+### For individuals
+
 - [GitHub Sponsors](https://github.com/sponsors/Skillnter)
+- [Buy Me A Coffee](https://www.buymeacoffee.com/skillnter)
+- [PayPal](https://www.paypal.me/skillnte)
 - [Patreon](https://www.patreon.com/skillnter)
 - [Open Collective](https://opencollective.com/skillnter)
 
-You can also use the following crypto addresses:
+You can also use the following:
 
 ![BTC: bc1p22h4nsad5d8ketyhuvf0vyva6unttxwzzqvkty5r839as0mlclgs72d3mf](https://img.shields.io/badge/BTC-bc1p22h4nsad5d8ketyhuvf0vyva6unttxwzzqvkty5r839as0mlclgs72d3mf-brightgreen)
 
