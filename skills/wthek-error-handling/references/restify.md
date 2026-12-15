@@ -1,6 +1,6 @@
 # Restify with @wthek/restify-middleware
 
-Restify 10 or 11, Node.js 18 or later. Restify 11 itself runs only on Node.js 22 or earlier.
+Restify 10, 11 or 12, Node.js 18 or later. Restify 10 and 11 themselves run only on Node.js 22 or earlier; Restify 12 needs Node.js 22 or later.
 
 ```bash
 npm install @wthek/restify-middleware http-error-kit
