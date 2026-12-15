@@ -32,6 +32,8 @@ export function parseCreateUser(data: unknown): Static<typeof CreateUser> {
 
 On TypeBox 1, `Value.Parse` stops at the first issue; use `Value.Assert` to report them all.
 
+`@sinclair/typebox` before 0.33.4 has no `Value.Assert` or `Value.Parse`. There, check with `Value.Check` and pass `[...Value.Errors(schema, data)]` to `fromTypeBoxError` (below).
+
 ## Non-throwing: `fromTypeBoxError(err, opts?)`
 
 Returns the `KitHttpError`, or `null`. Besides a thrown error, it accepts the issues from `Value.Errors()`:
