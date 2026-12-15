@@ -1,202 +1,79 @@
-# Valibot Validation Integration with @wthek
+# Valibot with @wthek/valibot-transformer
 
-Guide for `@wthek/valibot-transformer`.
-
----
-
-## Installation
+Valibot 1.
 
 ```bash
-npm install @wthek/valibot-transformer http-error-kit http-response-status-code
+npm install @wthek/valibot-transformer http-error-kit valibot
 ```
 
-**Peer dependencies:** `valibot >= 1.0.0`, `http-error-kit >= 1.2.0`
+## Throwing: `KitValibotTransformer(err, opts?)`
 
----
+Throws a `KitHttpError` for a `ValiError`, and rethrows anything else unchanged.
 
-## Dual Conversion APIs
+```typescript
+import * as v from "valibot";
+import { KitValibotTransformer } from "@wthek/valibot-transformer";
 
-### 1. `fromValiError(error, options?)` — Non-Throwing
+const CreateUser = v.object({
+  name: v.pipe(v.string(), v.minLength(1)),
+  age: v.pipe(v.number(), v.integer(), v.minValue(18)),
+});
 
-Converts a `ValiError` into a `KitHttpError` instance or returns `null` if the error is not a `ValiError`:
+export function parseCreateUser(data: unknown) {
+  try {
+    return v.parse(CreateUser, data);
+  } catch (err) {
+    KitValibotTransformer(err);
+  }
+}
+```
+
+## Non-throwing: `fromValiError(err, opts?)`
+
+Returns the `KitHttpError`, or `null` for anything that isn't a `ValiError`. With `safeParse`, build the `ValiError` from the issues:
 
 ```typescript
 import * as v from "valibot";
 import { fromValiError } from "@wthek/valibot-transformer";
 
-try {
-    v.parse(schema, input);
-} catch (err: unknown) {
-    const kitError = fromValiError(err, {
-        message: "Invalid form input",
-        statusCode: 422,
-    });
+const Email = v.pipe(v.string(), v.email());
 
-    if (kitError) {
-        return c.json(kitError, kitError.statusCode ?? 400);
-    }
-
-    throw err;
+export function parseEmail(input: unknown) {
+  const result = v.safeParse(Email, input);
+  if (!result.success) {
+    throw fromValiError(new v.ValiError(result.issues));
+  }
+  return result.output;
 }
 ```
 
-### 2. `KitValibotTransformer(error, options?)` — Throwing
+## Options
 
-Transforms any `ValiError` into a `KitHttpError` and throws it. Non-ValiErrors are re-thrown unchanged. Return type is `never`.
+| Option       | Default                       | Effect              |
+| ------------ | ----------------------------- | ------------------- |
+| `statusCode` | `400`                         | The response status |
+| `message`    | `"Valibot Validation Failed"` | The error's message |
 
-```typescript
-import * as v from "valibot";
-import { KitValibotTransformer } from "@wthek/valibot-transformer";
-import { UNPROCESSABLE_ENTITY } from "http-response-status-code";
+## What the client receives
 
-try {
-    v.parse(schema, input);
-} catch (err) {
-    KitValibotTransformer(err, {
-        message: "Validation failed",
-        statusCode: UNPROCESSABLE_ENTITY,
-    });
-}
-```
-
----
-
-## Options Reference
-
-```typescript
-interface IKitValibotTransformerOptions {
-    message?: string;    // Default: "Valibot Validation Failed"
-    statusCode?: number; // Default: 400
-}
-```
-
----
-
-## Error Payload Structure
-
-Valibot issues are preserved in `error.details.issues`:
+Each issue in `details.issues` (or `invalidParams`) has `kind`, `type`, `expected`, `message` and `path`, where `path` is the keys only (`["users", 0, "email"]`):
 
 ```json
 {
-    "statusCode": 400,
-    "message": "Valibot Validation Failed",
-    "details": {
-        "issues": [
-            {
-                "kind": "validation",
-                "type": "min_value",
-                "input": 14,
-                "expected": ">=18",
-                "received": "14",
-                "message": "Invalid value: Expected >=18 but received 14",
-                "path": [{ "type": "object", "origin": "value", "key": "age", "value": 14 }]
-            }
-        ]
-    }
+  "statusCode": 400,
+  "message": "Valibot Validation Failed",
+  "details": {
+    "issues": [
+      {
+        "kind": "validation",
+        "type": "min_value",
+        "expected": ">=18",
+        "message": "Invalid value: Expected >=18",
+        "path": ["age"]
+      }
+    ]
+  }
 }
 ```
 
----
-
-## Framework Integration Examples
-
-### Express
-
-```typescript
-import express from "express";
-import { KitExpressMiddleware } from "@wthek/express-middleware";
-import { KitValibotTransformer } from "@wthek/valibot-transformer";
-import * as v from "valibot";
-
-const app = express();
-app.use(express.json());
-
-app.post("/users", (req, res) => {
-    try {
-        const user = v.parse(UserSchema, req.body);
-        res.status(201).json(user);
-    } catch (err) {
-        KitValibotTransformer(err);
-    }
-});
-
-app.use(KitExpressMiddleware({ handleUnknownErrors: true }));
-```
-
-### Fastify
-
-```typescript
-import Fastify from "fastify";
-import { KitFastifyMiddleware } from "@wthek/fastify-middleware";
-import { KitValibotTransformer } from "@wthek/valibot-transformer";
-
-const app = Fastify({ logger: true });
-KitFastifyMiddleware(app, { log: true, handleUnknownErrors: true });
-
-app.post("/users", async (request) => {
-    try {
-        return v.parse(UserSchema, request.body);
-    } catch (err) {
-        KitValibotTransformer(err);
-    }
-});
-```
-
-### Hono
-
-```typescript
-import { Hono } from "hono";
-import { KitHonoMiddleware } from "@wthek/hono-middleware";
-import { fromValiError } from "@wthek/valibot-transformer";
-
-const app = new Hono();
-KitHonoMiddleware(app, { handleUnknownErrors: true });
-
-app.post("/users", async (c) => {
-    const body = await c.req.json();
-    try {
-        const user = v.parse(UserSchema, body);
-        return c.json(user, 201);
-    } catch (err) {
-        const kitError = fromValiError(err);
-        if (kitError) throw kitError;
-        throw err;
-    }
-});
-```
-
-### Koa
-
-```typescript
-import Koa from "koa";
-import { KitKoaMiddleware } from "@wthek/koa-middleware";
-import { KitValibotTransformer } from "@wthek/valibot-transformer";
-
-const app = new Koa();
-KitKoaMiddleware(app, { handleUnknownErrors: true });
-
-app.use(async (ctx) => {
-    try {
-        const user = v.parse(UserSchema, ctx.request.body);
-        ctx.status = 201;
-        ctx.body = user;
-    } catch (err) {
-        KitValibotTransformer(err);
-    }
-});
-```
-
----
-
-## Valibot vs Zod vs TypeBox Transformer Comparison
-
-| Feature | Zod | Valibot | TypeBox |
-| :--- | :--- | :--- | :--- |
-| **Package** | `@wthek/zod-transformer` | `@wthek/valibot-transformer` | `@wthek/typebox-transformer` |
-| **Throwing fn** | `KitZodTransformer` | `KitValibotTransformer` | `KitTypeBoxTransformer` |
-| **Non-throwing fn** | `fromZodError` | `fromValiError` | `fromTypeBoxError` |
-| **Default message** | `"Zod Validation Failed"` | `"Valibot Validation Failed"` | `"TypeBox Validation Failed"` |
-| **Issues location** | `details.issues` | `details.issues` | `details.issues` |
-| **Detection** | `instanceof ZodError` | `isValiError()` | `instanceof TypeBoxError` + shape checks |
-| **Express interceptor** | ✅ `@wthek/zod-express-interceptor` | ❌ Manual only | ❌ Manual only |
-| **Input formats** | `ZodError` only | `ValiError` only | Multiple: `TypeBoxError`, `ValueError[]`, iterators, single `ValueError` |
+Default messages stop before the rejected value; custom messages are sent as written. Nested union issues are dropped. `isValiError(err)` and `sanitizeValibotIssue(issue)` are exported.

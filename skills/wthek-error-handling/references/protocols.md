@@ -1,98 +1,157 @@
-# Modern Protocols Reference (GraphQL, tRPC, ConnectRPC)
+# GraphQL, tRPC and Connect RPC
 
-Production integration guides for `@wthek/graphql-error-formatter`, `@wthek/trpc-transformer`, and `@wthek/connect-interceptor`.
+## GraphQL with @wthek/graphql-error-formatter
 
----
+Apollo Server 5 or 6, GraphQL Yoga 6, graphql 16 or 17.
 
-## 1. GraphQL (`@wthek/graphql-error-formatter`)
+```bash
+npm install @wthek/graphql-error-formatter http-error-kit
+```
 
-Resolvers throw `KitHttpError` / `KitGeneralError` directly. GraphQL wraps them in `GraphQLError.originalError`, which `formatGraphQLError` unwraps and maps to standard `extensions.code` (`BAD_USER_INPUT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`), `extensions.statusCode`, and `extensions.kitError`.
+Kit errors thrown in resolvers keep their message and get a GraphQL `code` (`NOT_FOUND`, `BAD_USER_INPUT`, `UNAUTHENTICATED`, ...) and `statusCode` in `extensions`. Other errors become "Internal Server Error" with `INTERNAL_SERVER_ERROR` and no stack trace; GraphQL's own errors (syntax, validation) are left alone.
+
+### Apollo Server
 
 ```typescript
 import { ApolloServer } from "@apollo/server";
+import { startStandaloneServer } from "@apollo/server/standalone";
 import { formatGraphQLError } from "@wthek/graphql-error-formatter";
 import { NotFoundError } from "http-error-kit";
 
-const server = new ApolloServer({
-  typeDefs,
-  resolvers: {
-    Query: {
-      user: async (_parent, { id }) => {
-        const user = await findUser(id);
-        if (!user) throw new NotFoundError("User not found", { id });
-        return user;
-      },
+const typeDefs = `#graphql
+  type User {
+    name: String!
+  }
+  type Query {
+    user(id: ID!): User
+  }
+`;
+
+const resolvers = {
+  Query: {
+    user: (_: unknown, { id }: { id: string }) => {
+      throw new NotFoundError(`User ${id} not found`);
     },
   },
+};
+
+const server = new ApolloServer({
+  typeDefs,
+  resolvers,
   formatError: (formattedError, error) =>
-    formatGraphQLError(formattedError, error, {
-      log: true,
-      maskUnknownErrors: true,
-    }),
-});
-```
-
----
-
-## 2. tRPC (`@wthek/trpc-transformer`)
-
-Use `toTRPCErrorShape` in tRPC middleware or `errorFormatter` to convert `KitHttpError` into `TRPCError` (and preserve the original `cause`), and `fromTRPCError` / `KitTRPCTransformer` when bridging tRPC errors back to HTTP handlers.
-
-```typescript
-import { initTRPC, TRPCError } from "@trpc/server";
-import { toTRPCErrorShape } from "@wthek/trpc-transformer";
-
-const t = initTRPC.create();
-
-// tRPC middleware that automatically converts thrown KitHttpErrors into TRPCErrors
-const withKitErrors = t.middleware(async ({ next }) => {
-  try {
-    return await next();
-  } catch (error) {
-    const shape = toTRPCErrorShape(error);
-    if (shape) {
-      throw new TRPCError({
-        code: shape.code,
-        message: shape.message,
-        cause: error,
-      });
-    }
-    throw error;
-  }
+    formatGraphQLError(formattedError, error, { log: true }),
 });
 
-export const publicProcedure = t.procedure.use(withKitErrors);
+await startStandaloneServer(server, { listen: { port: 4000 } });
 ```
 
----
+### GraphQL Yoga
 
-## 3. ConnectRPC / gRPC (`@wthek/connect-interceptor`)
-
-Register `KitConnectInterceptor` in your ConnectRPC server `interceptors` array so thrown `KitHttpError` instances map cleanly to `ConnectCode` (`InvalidArgument`, `Unauthenticated`, `PermissionDenied`, `NotFound`, `ResourceExhausted`, etc.). On the client/gateway side, use `fromConnectError` (which extracts `ConnectError.rawMessage` without `[not_found]` prefixes).
+Without `createYogaMaskError()`, Yoga answers every kit error with "Unexpected error.":
 
 ```typescript
-import { KitConnectInterceptor, fromConnectError } from "@wthek/connect-interceptor";
+import { createServer } from "node:http";
+import { createSchema, createYoga } from "graphql-yoga";
+import { createYogaMaskError } from "@wthek/graphql-error-formatter";
 import { NotFoundError } from "http-error-kit";
 
-// Server interceptor registration:
-const interceptors = [
-  KitConnectInterceptor({
-    log: true,
-    handleUnknownErrors: true,
+const yoga = createYoga({
+  schema: createSchema({
+    typeDefs: "type Query { user(id: ID!): String }",
+    resolvers: {
+      Query: {
+        user: (_: unknown, { id }: { id: string }) => {
+          throw new NotFoundError(`User ${id} not found`);
+        },
+      },
+    },
   }),
-];
+  maskedErrors: { maskError: createYogaMaskError({ log: true }) },
+});
 
-// Inside RPC handler:
-async function getUser(req: { id: string }) {
-  throw new NotFoundError("User not found", { id: req.id });
-}
-
-// Client / API gateway bridge back to HTTP:
-try {
-  await client.getUser({ id: "123" });
-} catch (error) {
-  const kitError = fromConnectError(error);
-  if (kitError) throw kitError;
-  throw error;
-}
+createServer(yoga).listen(4000);
 ```
+
+### Options
+
+| Option              | Default | Effect                                                                                                              |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `maskUnknownErrors` | `true`  | Errors that aren't kit errors become "Internal Server Error"; a 4xx `status` with `expose` keeps its message        |
+| `http`              | `false` | Yoga only: a kit error sets the HTTP status and headers of the response, for example a 401 from the context factory |
+| `log`               | `false` | `true` logs with `console.error`; a function receives the original error                                            |
+
+The HTTP status of a GraphQL response stays 200 when data is returned alongside errors; read `extensions.code` on the client.
+
+## tRPC with @wthek/trpc-transformer
+
+tRPC 10.45+ or 11.6+.
+
+```bash
+npm install @wthek/trpc-transformer http-error-kit
+```
+
+`createKitErrorFormatter` is the whole `errorFormatter`. Kit errors get their HTTP status (`data.httpStatus`), tRPC code, message and JSON-RPC code. With `handleUnknownErrors: true`, other errors are masked; tRPC alone sends their message to the client, also in production. A `TRPCError` you throw, input validation errors and tRPC's own errors are left as they are.
+
+```typescript
+import { initTRPC } from "@trpc/server";
+import { createHTTPServer } from "@trpc/server/adapters/standalone";
+import { createKitErrorFormatter } from "@wthek/trpc-transformer";
+import { NotFoundError } from "http-error-kit";
+
+const t = initTRPC.create({
+  errorFormatter: createKitErrorFormatter({ handleUnknownErrors: true }),
+});
+
+const appRouter = t.router({
+  user: t.procedure
+    .input((id: unknown) => String(id))
+    .query(({ input }) => {
+      throw new NotFoundError(`User ${input} not found`);
+    }),
+});
+
+export type AppRouter = typeof appRouter;
+
+createHTTPServer({ router: appRouter }).listen(3000);
+```
+
+- On tRPC 10, pass `trpcVersion: 10`; v11-only codes are replaced with the nearest v10 code.
+- A validator works as `.input(parseCreateUser)` with a parse helper that throws through the transformer ([zod.md](./zod.md)).
+- `fromTRPCError(err)` turns a tRPC error back into a kit error, for example in an HTTP API that calls a tRPC service.
+- `toTRPCErrorShape(err, opts)` returns the shape for a formatter you write yourself, including `headers` for tRPC's `responseMeta`.
+
+## Connect RPC with @wthek/connect-interceptor
+
+`@connectrpc/connect` 2.
+
+```bash
+npm install @wthek/connect-interceptor http-error-kit
+```
+
+```typescript
+import { createServer } from "node:http";
+import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { KitConnectInterceptor } from "@wthek/connect-interceptor";
+import { NotFoundError } from "http-error-kit";
+// Generated by protoc-gen-es from your .proto file
+import { UserService } from "./gen/user_pb.js";
+
+const handler = connectNodeAdapter({
+  routes: (router) =>
+    router.service(UserService, {
+      async getUser(req) {
+        throw new NotFoundError(`User ${req.id} not found`);
+      },
+    }),
+  // Kit errors get their Connect code; other errors become Internal
+  interceptors: [
+    KitConnectInterceptor({ log: true, handleUnknownErrors: true }),
+  ],
+});
+
+createServer(handler).listen(3000);
+```
+
+- Kit errors reach the client with their Connect code (404 `not_found`, 401 `unauthenticated`, 429 `resource_exhausted`, ...) and message. Headers set on the error arrive as metadata. Errors during a server stream are converted too.
+- A `ConnectError` you throw is sent unchanged.
+- On the calling side, `throw fromConnectError(err) ?? err` turns a `ConnectError` (or a `@grpc/grpc-js` `ServiceError`) into a kit error with the matching HTTP status, and leaves other errors alone.

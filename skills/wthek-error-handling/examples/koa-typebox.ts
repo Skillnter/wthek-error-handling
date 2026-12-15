@@ -1,56 +1,57 @@
+// Koa 2 or 3, TypeBox 1 (the "typebox" package).
+// npm install koa @koa/bodyparser typebox @wthek/koa-middleware @wthek/typebox-transformer http-error-kit http-response-status-code
 import Koa from "koa";
-import bodyParser from "koa-bodyparser";
-import { KitKoaMiddleware } from "@wthek/koa-middleware";
+import { bodyParser } from "@koa/bodyparser";
+import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
+import { KitKoaMiddleware, KitKoaNotFoundHandler } from "@wthek/koa-middleware";
 import { KitTypeBoxTransformer } from "@wthek/typebox-transformer";
-import { KitHttpError } from "http-error-kit";
-import { NOT_FOUND, UNPROCESSABLE_ENTITY, CREATED } from "http-response-status-code";
-import { Type, Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { NotFoundError } from "http-error-kit";
+import { CREATED } from "http-response-status-code";
+
+const CreateUser = Type.Object({
+  name: Type.String({ minLength: 1 }),
+  age: Type.Integer({ minimum: 18 }),
+});
+type User = Static<typeof CreateUser>;
+
+// Invalid input becomes a 400 with the issues, sent by the error handler
+function parseCreateUser(data: unknown): User {
+  try {
+    // Assert reports every issue
+    Value.Assert(CreateUser, data);
+    return data;
+  } catch (err) {
+    KitTypeBoxTransformer(err);
+  }
+}
+
+const users = new Map<string, User>();
 
 const app = new Koa();
 
-// 1. Error middleware MUST be mounted at the top of the Koa stack
-app.use(
-    KitKoaMiddleware({
-        log: true,
-        handleUnknownErrors: true,
-        emitAppError: true,
-    })
-);
-
+// At the top of the stack: every error, then unknown routes
+KitKoaMiddleware(app, { log: true, handleUnknownErrors: true });
+app.use(KitKoaNotFoundHandler());
 app.use(bodyParser());
 
-// 2. Schema definition
-const CreateItemSchema = Type.Object({
-    title: Type.String({ minLength: 3 }),
-    price: Type.Number({ minimum: 0 }),
+app.use(async (ctx, next) => {
+  const match = ctx.path.match(/^\/users\/([^/]+)$/);
+  if (ctx.method === "GET" && match) {
+    const user = users.get(match[1]);
+    if (!user) throw new NotFoundError(`User ${match[1]} not found`);
+    ctx.body = user;
+    return;
+  }
+  if (ctx.method === "POST" && ctx.path === "/users") {
+    const user = parseCreateUser(ctx.request.body);
+    const id = String(users.size + 1);
+    users.set(id, user);
+    ctx.status = CREATED;
+    ctx.body = { id, ...user };
+    return;
+  }
+  await next();
 });
 
-type CreateItemDto = Static<typeof CreateItemSchema>;
-
-// 3. Application routes
-app.use(async (ctx) => {
-    if (ctx.method === "POST" && ctx.path === "/items") {
-        try {
-            Value.Assert(CreateItemSchema, ctx.request.body);
-            const { title, price } = ctx.request.body as CreateItemDto;
-            ctx.status = CREATED;
-            ctx.type = "application/json";
-            ctx.body = { status: "created", item: { title, price } };
-        } catch (err: unknown) {
-            KitTypeBoxTransformer(err, { statusCode: UNPROCESSABLE_ENTITY });
-        }
-        return;
-    }
-
-    if (ctx.method === "GET" && ctx.path === "/items/1") {
-        ctx.type = "application/json";
-        ctx.body = { id: 1, title: "Standard Item", price: 29.99 };
-        return;
-    }
-
-    throw new KitHttpError(NOT_FOUND, "Route not found", { path: ctx.path });
-});
-
-export default app;
-
+app.listen(Number(process.env.PORT ?? 3000));

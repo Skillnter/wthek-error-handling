@@ -1,134 +1,211 @@
-# Edge, Serverless, Bun & Deno Runtimes Reference
+# Next.js, Cloudflare Workers, Elysia and Oak
 
-Production integration guides for `@wthek/next-error-handler`, `@wthek/workers-middleware`, `@wthek/elysia-middleware`, and `@wthek/oak-middleware`.
+## Next.js with @wthek/next-error-handler
 
----
+Next.js 13.2 to 16 (route handlers 13.2+, server actions 13.4+), on the Node.js and Edge runtimes.
 
-## 1. Next.js App Router & Server Actions (`@wthek/next-error-handler`)
+```bash
+npm install @wthek/next-error-handler http-error-kit
+```
 
-Next.js App Router has no global Express-style error middleware. Wrap each Route Handler export in `app/api/**/route.ts` with `KitNextRouteHandler`, and wrap `"use server"` actions with `KitNextServerAction`.
+Next.js has no global error middleware: wrap each route handler export and each server action.
 
-### Route Handlers (`app/api/users/route.ts`)
+### Route handlers
 
 ```typescript
+// app/api/users/[id]/route.ts
 import { KitNextRouteHandler } from "@wthek/next-error-handler";
-import { KitZodTransformer } from "@wthek/zod-transformer";
-import { KitHttpError } from "http-error-kit";
-import { CREATED, UNPROCESSABLE_ENTITY } from "http-response-status-code";
-import { z } from "zod";
+import { NotFoundError } from "http-error-kit";
 
-const CreateUserSchema = z.object({ email: z.string().email() });
-
-export const POST = KitNextRouteHandler(
-  async (req: Request) => {
-    const body = await req.json();
-    try {
-      const data = CreateUserSchema.parse(body);
-      return Response.json({ ok: true, data }, { status: CREATED });
-    } catch (error) {
-      KitZodTransformer(error, { statusCode: UNPROCESSABLE_ENTITY });
-    }
+export const GET = KitNextRouteHandler(
+  async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
+    const { id } = await params;
+    throw new NotFoundError(`User ${id} not found`);
   },
   { log: true, handleUnknownErrors: true },
 );
 ```
 
-### Server Actions (`app/actions/user.ts`)
+On Next.js 13 and 14, `params` is a plain object: `{ params }: { params: { id: string } }`.
 
-Next.js strips custom `Error` subclasses across the Server Action RSC boundary in production. `KitNextServerAction` returns a typed, serializable union `{ ok: true, data } | { ok: false, statusCode, error }`:
+### Unknown API routes
+
+A catch-all route answers unknown API paths with the kit's 404 instead of Next's HTML page:
 
 ```typescript
-"use server";
-import { KitNextServerAction } from "@wthek/next-error-handler";
-import { UnauthorizedError } from "http-error-kit";
+// app/api/[...path]/route.ts
+import { KitNextNotFoundHandler } from "@wthek/next-error-handler";
 
-export const updateProfile = KitNextServerAction(async (userId?: string) => {
-  if (!userId) {
-    throw new UnauthorizedError("Authentication required");
-  }
-  return { updated: true };
-});
-
-// Client component usage:
-// const res = await updateProfile(session?.userId);
-// if (!res.ok) { showToast(res.error.message, res.statusCode); }
+const notFound = KitNextNotFoundHandler();
+export {
+  notFound as GET,
+  notFound as POST,
+  notFound as PUT,
+  notFound as PATCH,
+  notFound as DELETE,
+};
 ```
 
----
+### Server actions
 
-## 2. Cloudflare Workers & Pages (`@wthek/workers-middleware`)
-
-Wrap the Worker's `fetch(request, env, ctx)` entrypoint. Zero Node.js built-ins are used, making it V8-isolate safe.
+A wrapped action returns `{ ok: true, data }` or `{ ok: false, statusCode, error }`, where `error` is the error's body. Next.js would otherwise replace the error with a generic message in production.
 
 ```typescript
-import { KitWorkersMiddleware } from "@wthek/workers-middleware";
-import { KitHttpError } from "http-error-kit";
-import { NOT_FOUND } from "http-response-status-code";
+// app/users/actions.ts
+"use server";
+import { KitNextServerAction } from "@wthek/next-error-handler";
+import { NotFoundError } from "http-error-kit";
+
+export const deleteUser = KitNextServerAction(
+  async (id: string) => {
+    throw new NotFoundError(`User ${id} not found`);
+  },
+  { log: true, handleUnknownErrors: true },
+);
+```
+
+`redirect()`, `permanentRedirect()`, `notFound()`, `forbidden()` and `unauthorized()` keep working inside both wrappers and are never logged.
+
+### Request bodies
+
+`await req.json()` throws a plain `SyntaxError` for a malformed body, which is answered as a 500. Read bodies through a helper that throws a `BadRequestError`; the same applies on Workers and Hono:
+
+```typescript
+import { BadRequestError } from "http-error-kit";
+
+export async function readJson(req: Request): Promise<unknown> {
+  try {
+    return await req.json();
+  } catch {
+    throw new BadRequestError("Request body is not valid JSON");
+  }
+}
+```
+
+### Without a wrapper
+
+`KitNextErrorResponse(error, options?, req?)` returns the `Response` for an error, for code that can't be wrapped:
+
+```typescript
+// app/api/health/route.ts
+import { KitNextErrorResponse } from "@wthek/next-error-handler";
+import { ServiceUnavailableError } from "http-error-kit";
+
+declare function databaseIsUp(): Promise<boolean>;
+
+export async function GET(req: Request) {
+  try {
+    if (!(await databaseIsUp())) {
+      throw new ServiceUnavailableError("Database down").setHeader(
+        "Retry-After",
+        "30",
+      );
+    }
+    return Response.json({ ok: true });
+  } catch (err) {
+    return KitNextErrorResponse(err, { handleUnknownErrors: true }, req);
+  }
+}
+```
+
+## Cloudflare Workers with @wthek/workers-middleware
+
+Workers, Pages Functions, or any Fetch API runtime.
+
+```bash
+npm install @wthek/workers-middleware http-error-kit
+```
+
+```typescript
+import {
+  KitWorkersMiddleware,
+  KitWorkersNotFoundHandler,
+} from "@wthek/workers-middleware";
+import { NotFoundError } from "http-error-kit";
+
+const notFound = KitWorkersNotFoundHandler();
 
 export default {
   fetch: KitWorkersMiddleware(
-    async (request: Request, env: Env) => {
-      const url = new URL(request.url);
-      if (url.pathname === "/health") {
-        return Response.json({ ok: true });
+    async (request: Request) => {
+      const { pathname } = new URL(request.url);
+      const user = pathname.match(/^\/users\/([^/]+)$/);
+      if (request.method === "GET" && user) {
+        throw new NotFoundError(`User ${user[1]} not found`);
       }
-      throw new KitHttpError(NOT_FOUND, `Route ${url.pathname} not found`);
+      return notFound(request);
     },
     { log: true, handleUnknownErrors: true },
   ),
 };
 ```
 
-For routers like `itty-router`, pass `KitWorkersErrorHandler({ handleUnknownErrors: true })` to the router's `.catch(onError)` handler.
+With a router such as itty-router, pass `KitWorkersErrorHandler(opts)` as its `catch` and `KitWorkersNotFoundHandler()` as its `missing` handler.
 
----
+## Elysia with @wthek/elysia-middleware
 
-## 3. Bun & Elysia.js (`@wthek/elysia-middleware`)
+Elysia 1 on Bun, or Node.js 18 or later.
 
-**Ordering rule:** Register `KitElysiaMiddleware(app, ...)` **before** defining routes so Elysia attaches the `.onError()` hook to all subsequent routes.
+```bash
+bun add @wthek/elysia-middleware http-error-kit
+```
 
 ```typescript
 import { Elysia } from "elysia";
 import { KitElysiaMiddleware } from "@wthek/elysia-middleware";
-import { KitHttpError } from "http-error-kit";
-import { NOT_FOUND } from "http-response-status-code";
+import { NotFoundError } from "http-error-kit";
 
 const app = new Elysia();
 
-// 1. Register global error handler BEFORE routes
+// Before the routes; unknown routes are answered too
 KitElysiaMiddleware(app, { log: true, handleUnknownErrors: true });
 
-// 2. Define routes
-app.get("/items/:id", ({ params }) => {
-  throw new KitHttpError(NOT_FOUND, "Item not found", { id: params.id });
+app.get("/users/:id", ({ params }) => {
+  throw new NotFoundError(`User ${params.id} not found`);
 });
 
 app.listen(3000);
 ```
 
----
+- With `handleUnknownErrors`, Elysia's own errors keep their status in the kit's format: unknown route 404, parse error 400, and schema validation (`t.Object(...)`) 422 with the issues in `details.issues`. The rejected value and the schema are never sent.
+- Without it, `.onError(KitElysiaNotFoundHandler())` before `.onError(KitElysiaErrorHandler())` answers unknown routes in the kit's format.
 
-## 4. Deno & Oak (`@wthek/oak-middleware`)
+## Oak with @wthek/oak-middleware
 
-**Ordering rule:** Oak uses an onion middleware stack (like Koa). Register `app.use(KitOakMiddleware(...))` at the **top** of the stack, **before** `router.routes()`.
+Oak 17 (`@oak/oak` from JSR) on Deno, or Node.js 18 or later.
+
+```bash
+deno add jsr:@oak/oak npm:@wthek/oak-middleware npm:http-error-kit
+# Node.js
+npx jsr add @oak/oak && npm install @wthek/oak-middleware http-error-kit
+```
+
+With npm 12 or later, add `allow-remote=root` to the project's `.npmrc` before `npx jsr add`: JSR serves its packages from `npm.jsr.io`, and npm 12 refuses tarballs from another host by default (`EALLOWREMOTE`).
 
 ```typescript
-import { Application, Router } from "jsr:@oak/oak";
-import { KitHttpError } from "npm:http-error-kit";
-import { NOT_FOUND } from "npm:http-response-status-code";
-import { KitOakMiddleware } from "npm:@wthek/oak-middleware";
+import { Application, Router } from "@oak/oak";
+import { KitOakMiddleware, KitOakNotFoundHandler } from "@wthek/oak-middleware";
+import { NotFoundError } from "http-error-kit";
 
 const app = new Application();
 
-// 1. Register error middleware FIRST (top of onion stack)
+// At the top of the stack: every error, then unknown routes
 app.use(KitOakMiddleware({ log: true, handleUnknownErrors: true }));
+app.use(KitOakNotFoundHandler());
 
-// 2. Register routes AFTER error middleware
 const router = new Router();
-router.get("/items/:id", (ctx) => {
-  throw new KitHttpError(NOT_FOUND, "Item not found", { id: ctx.params.id });
+router.get("/users/:id", (ctx) => {
+  throw new NotFoundError(`User ${ctx.params.id} not found`);
 });
 
 app.use(router.routes());
 app.use(router.allowedMethods());
+
+await app.listen({ port: 8000 });
 ```
+
+On Deno, import the npm packages with the `npm:` prefix unless they are in `deno.json`. With `handleUnknownErrors`, Oak's client errors (`ctx.throw(400)`, `ctx.assert`, a bad JSON body) keep their status and message. `router.allowedMethods()` answers are left alone.
+
+## Options
+
+Every adapter on this page takes `{ log, handleUnknownErrors }`, as in SKILL.md section 3B. `log: true` uses `console.error`.

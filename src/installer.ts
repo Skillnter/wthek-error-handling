@@ -4,6 +4,11 @@ import * as os from "os";
 import { IInstallOptions } from "./types";
 
 /**
+ * Name of the skill, and of the folder it is installed in.
+ */
+export const SKILL_NAME = "wthek-error-handling";
+
+/**
  * Path to package root directory.
  */
 export const PKG_ROOT: string = path.resolve(__dirname, "..");
@@ -14,7 +19,7 @@ export const PKG_ROOT: string = path.resolve(__dirname, "..");
 export const SOURCE_SKILL_DIR: string = path.join(
   PKG_ROOT,
   "skills",
-  "wthek-error-handling"
+  SKILL_NAME,
 );
 
 /**
@@ -41,7 +46,10 @@ export const copyDirRecursive = (src: string, dest: string): void => {
     const srcPath = path.join(src, entry.name);
     const destPath = path.resolve(resolvedDest, entry.name);
 
-    if (!destPath.startsWith(resolvedDest + path.sep) && destPath !== resolvedDest) {
+    if (
+      !destPath.startsWith(resolvedDest + path.sep) &&
+      destPath !== resolvedDest
+    ) {
       throw new Error(`Path traversal detected: ${destPath}`);
     }
 
@@ -54,6 +62,20 @@ export const copyDirRecursive = (src: string, dest: string): void => {
 };
 
 /**
+ * Throws when a destination path contains a NUL byte or a `..` segment.
+ *
+ * @param {string} dest - Destination path to check.
+ * @returns {void} No return value.
+ */
+export const assertSafeDest = (dest: string): void => {
+  if (dest.includes("\0") || dest.split(/[/\\]/).includes("..")) {
+    throw new Error(
+      "Invalid destination path: directory traversal is not allowed",
+    );
+  }
+};
+
+/**
  * Resolves destination directory for installation based on provided options.
  *
  * @param {IInstallOptions} [options] - Configuration options determining installation target.
@@ -61,28 +83,28 @@ export const copyDirRecursive = (src: string, dest: string): void => {
  */
 export const resolveTargetDir = (options?: IInstallOptions): string => {
   if (options?.dest) {
-    if (options.dest.includes("\0") || options.dest.split(/[/\\]/).includes("..")) {
-      throw new Error("Invalid destination path: directory traversal is not allowed");
-    }
+    assertSafeDest(options.dest);
     return path.resolve(process.cwd(), options.dest);
   }
+  if (options?.antigravity) {
+    return path.join(os.homedir(), ".gemini", "config", "plugins", SKILL_NAME);
+  }
   if (options?.global) {
-    return path.join(
-      os.homedir(),
-      ".gemini",
-      "config",
-      "plugins",
-      "wthek-error-handling"
-    );
+    return path.join(os.homedir(), ".claude", "skills", SKILL_NAME);
   }
   if (options?.github) {
-    return path.join(process.cwd(), ".github", "skills", "wthek-error-handling");
+    return path.join(process.cwd(), ".github", "skills", SKILL_NAME);
   }
-  return path.join(process.cwd(), ".agents", "skills", "wthek-error-handling");
+  if (options?.agents) {
+    return path.join(process.cwd(), ".agents", "skills", SKILL_NAME);
+  }
+  return path.join(process.cwd(), ".claude", "skills", SKILL_NAME);
 };
 
 /**
- * Installs skill files and plugin manifest to target directory.
+ * Installs the skill into the target directory. An Antigravity install is a
+ * plugin: `plugin.json` plus the skill in `skills/wthek-error-handling`.
+ * Existing files with the same names are overwritten.
  *
  * @param {IInstallOptions} [options] - Optional settings controlling target directory location.
  * @returns {string} Absolute path where skill files were installed.
@@ -98,13 +120,15 @@ export const resolveTargetDir = (options?: IInstallOptions): string => {
 export const installSkill = (options?: IInstallOptions): string => {
   const targetDir = resolveTargetDir(options);
 
-  if (options?.global) {
+  if (options?.antigravity && !options.dest) {
     fs.mkdirSync(targetDir, { recursive: true });
     if (fs.existsSync(SOURCE_PLUGIN_JSON)) {
       fs.copyFileSync(SOURCE_PLUGIN_JSON, path.join(targetDir, "plugin.json"));
     }
-    const pluginSkillDir = path.join(targetDir, "skills", "wthek-error-handling");
-    copyDirRecursive(SOURCE_SKILL_DIR, pluginSkillDir);
+    copyDirRecursive(
+      SOURCE_SKILL_DIR,
+      path.join(targetDir, "skills", SKILL_NAME),
+    );
   } else {
     copyDirRecursive(SOURCE_SKILL_DIR, targetDir);
   }

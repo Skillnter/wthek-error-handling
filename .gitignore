@@ -6,3 +6,5 @@ coverage/
 *.tgz
 *.tsbuildinfo
 
+
+package-lock.json

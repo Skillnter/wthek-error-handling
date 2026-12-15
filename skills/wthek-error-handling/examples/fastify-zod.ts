@@ -1,45 +1,48 @@
+// Fastify 4 or 5, Zod.
+// npm install fastify zod @wthek/fastify-middleware @wthek/zod-transformer http-error-kit http-response-status-code
 import Fastify from "fastify";
 import { z } from "zod";
-import { KitFastifyMiddleware } from "@wthek/fastify-middleware";
-import { fromZodError } from "@wthek/zod-transformer";
-import { KitHttpError } from "http-error-kit";
-import { NOT_FOUND, UNPROCESSABLE_ENTITY } from "http-response-status-code";
+import {
+  KitFastifyMiddleware,
+  KitFastifyNotFoundHandler,
+} from "@wthek/fastify-middleware";
+import { KitZodTransformer } from "@wthek/zod-transformer";
+import { NotFoundError } from "http-error-kit";
+import { CREATED } from "http-response-status-code";
 
-const app = Fastify({ logger: true });
-
-// Schema definition
-const loginSchema = z.object({
-    email: z.string().email(),
-    password: z.string().min(8),
+const CreateUser = z.object({
+  name: z.string().min(1),
+  age: z.number().int().min(18),
 });
 
-app.post("/login", async (req) => {
-    const parseResult = loginSchema.safeParse(req.body);
-    if (!parseResult.success) {
-        // Transform ZodError into KitHttpError
-        const error = fromZodError(parseResult.error, {
-            message: "Invalid login credentials format",
-            statusCode: UNPROCESSABLE_ENTITY,
-        });
-        throw error;
-    }
-    return { token: "sample-jwt-token" };
+// Invalid input becomes a 400 with the issues, sent by the error handler
+function parseCreateUser(data: unknown) {
+  try {
+    return CreateUser.parse(data);
+  } catch (err) {
+    KitZodTransformer(err);
+  }
+}
+
+const users = new Map<string, z.infer<typeof CreateUser>>();
+
+const app = Fastify();
+
+// Before the routes: every error, then unknown routes
+KitFastifyMiddleware(app, { log: true, handleUnknownErrors: true });
+app.setNotFoundHandler(KitFastifyNotFoundHandler());
+
+app.get<{ Params: { id: string } }>("/users/:id", async (request) => {
+  const user = users.get(request.params.id);
+  if (!user) throw new NotFoundError(`User ${request.params.id} not found`);
+  return user;
 });
 
-app.get("/profile", async () => {
-    throw new KitHttpError(NOT_FOUND, "Profile not found");
+app.post("/users", async (request, reply) => {
+  const user = parseCreateUser(request.body);
+  const id = String(users.size + 1);
+  users.set(id, user);
+  return reply.code(CREATED).send({ id, ...user });
 });
 
-// Attach global WTHek Fastify error handler
-KitFastifyMiddleware(app, {
-    log: true,
-    handleUnknownErrors: true,
-});
-
-app.listen({ port: 3000 }, (err) => {
-    if (err) {
-        app.log.error(err);
-        process.exit(1);
-    }
-});
-
+app.listen({ port: Number(process.env.PORT ?? 3000) });
